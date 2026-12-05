@@ -1,23 +1,15 @@
 package com.example.hotelbooking.service;
 
-import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
-import java.util.Base64;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
-import org.json.JSONObject;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.security.crypto.codec.Hex;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-
-import com.google.firebase.FirebaseApp;
-import com.google.firebase.auth.FirebaseAuth;
-import com.google.firebase.auth.FirebaseToken;
 
 import com.example.hotelbooking.dto.auth.AuthLoginDTO;
 import com.example.hotelbooking.dto.auth.AuthRegisterDTO;
@@ -34,6 +26,8 @@ import com.example.hotelbooking.model.User;
 import com.example.hotelbooking.model.UserAuthProvider;
 import com.example.hotelbooking.repository.UserAuthProviderRepository;
 import com.example.hotelbooking.repository.UserRepository;
+import com.example.hotelbooking.security.FirebaseTokenVerifier;
+import com.example.hotelbooking.security.FirebaseTokenVerifier.VerifiedOAuthIdentity;
 import com.example.hotelbooking.security.jwt.JwtUtil;
 
 import jakarta.transaction.Transactional;
@@ -48,6 +42,7 @@ public class AuthService {
     private final SecureRandom secureRandom = new SecureRandom();
     private final RedisTemplate<String, String> redisTemplate;
     private final MailService mailService;
+    private final FirebaseTokenVerifier firebaseTokenVerifier;
 
     public AuthService(
             UserRepository userRepository,
@@ -55,13 +50,15 @@ public class AuthService {
             JwtUtil jwtUtil,
             PasswordEncoder passwordEncoder,
             RedisTemplate<String, String> redisTemplate,
-            MailService mailService) {
+            MailService mailService,
+            FirebaseTokenVerifier firebaseTokenVerifier) {
         this.userRepository = userRepository;
         this.userAuthProviderRepository = userAuthProviderRepository;
         this.jwtUtil = jwtUtil;
         this.passwordEncoder = passwordEncoder;
         this.redisTemplate = redisTemplate;
         this.mailService = mailService;
+        this.firebaseTokenVerifier = firebaseTokenVerifier;
     }
 
     @Transactional
@@ -89,59 +86,23 @@ public class AuthService {
 
     @Transactional
     public AuthResponseDTO oauthLogin(OauthLoginDTO oauthLoginDTO) {
-        if (oauthLoginDTO.getProvider() == null || oauthLoginDTO.getProvider() == AuthProviderTypeEnum.LOCAL) {
+        if (oauthLoginDTO == null
+                || oauthLoginDTO.getProvider() == null
+                || oauthLoginDTO.getProvider() == AuthProviderTypeEnum.LOCAL) {
             throw new InvalidCredentialsException("Invalid OAuth provider");
         }
 
-        String idToken = oauthLoginDTO.getIdToken();
-        String uid = null;
-        String email = null;
-        String name = null;
-        String avatarUrl = null;
+        // Bắt buộc xác thực chữ ký mật mã & kiểm tra thu hồi qua Firebase Admin SDK (tuyệt đối không fallback decode Base64)
+        VerifiedOAuthIdentity verified = firebaseTokenVerifier.verifyIdToken(oauthLoginDTO.getIdToken());
+        String uid = verified.uid();
+        String email = verified.email();
+        String name = (verified.name() != null && !verified.name().isBlank())
+                ? verified.name()
+                : (oauthLoginDTO.getName() != null && !oauthLoginDTO.getName().isBlank() ? oauthLoginDTO.getName() : "User");
+        String avatarUrl = (verified.picture() != null && !verified.picture().isBlank())
+                ? verified.picture()
+                : "avt.png";
 
-        // 1. Kiểm tra chữ ký số mật mã với Firebase Admin SDK
-        if (idToken != null && !idToken.isBlank() && !FirebaseApp.getApps().isEmpty()) {
-            try {
-                FirebaseToken decodedToken = FirebaseAuth.getInstance().verifyIdToken(idToken);
-                uid = decodedToken.getUid();
-                email = decodedToken.getEmail();
-                name = (String) decodedToken.getClaims().getOrDefault("name", null);
-                avatarUrl = decodedToken.getPicture();
-            } catch (Exception ignored) {
-                // Nếu là mock token khi test local, chuyển sang phân tích payload
-            }
-        }
-
-        // 2. Phân tích Payload JWT nếu không kết nối Firebase trực tiếp
-        if (uid == null && idToken != null && !idToken.isBlank()) {
-            Map<String, String> tokenClaims = parseIdTokenPayload(idToken);
-            uid = tokenClaims.get("sub");
-            if (email == null) email = tokenClaims.get("email");
-            if (name == null) name = tokenClaims.get("name");
-            if (avatarUrl == null) avatarUrl = tokenClaims.get("picture");
-        }
-
-        // 3. Fallbacks từ DTO
-        if (uid == null || uid.isBlank()) {
-            uid = oauthLoginDTO.getSub() != null && !oauthLoginDTO.getSub().isBlank()
-                    ? oauthLoginDTO.getSub()
-                    : oauthLoginDTO.getAccessToken();
-        }
-        if (email == null || email.isBlank()) {
-            email = oauthLoginDTO.getEmail();
-        }
-        if (name == null || name.isBlank()) {
-            name = oauthLoginDTO.getName() != null ? oauthLoginDTO.getName() : "User";
-        }
-        if (avatarUrl == null || avatarUrl.isBlank()) {
-            avatarUrl = oauthLoginDTO.getAvatarUrl() != null ? oauthLoginDTO.getAvatarUrl() : "avt.png";
-        }
-
-        if (uid == null || uid.isBlank()) {
-            throw new InvalidCredentialsException("Cannot verify or extract valid user identifier from OAuth token");
-        }
-
-        // 4. Tìm kiếm phương thức đăng nhập đã liên kết
         Optional<UserAuthProvider> userAuthProviderOptional = userAuthProviderRepository
                 .findByTypeAndProviderUserId(oauthLoginDTO.getProvider(), uid);
 
@@ -149,8 +110,7 @@ public class AuthService {
         final UserAuthProvider userAuthProvider;
 
         if (userAuthProviderOptional.isEmpty()) {
-            // Account Linking: Nếu email đã tồn tại ở User khác -> Kiểm tra role trước khi liên kết
-            User existingUser = (email != null && !email.isBlank())
+            User existingUser = (verified.emailVerified() && email != null && !email.isBlank())
                     ? userRepository.findByEmail(email).orElse(null)
                     : null;
 
@@ -196,29 +156,6 @@ public class AuthService {
         }
 
         return buildAuthResponse(user, userAuthProvider.getProviderUserId());
-    }
-
-    private Map<String, String> parseIdTokenPayload(String idToken) {
-        if (idToken == null || !idToken.contains(".")) {
-            return java.util.Collections.emptyMap();
-        }
-        try {
-            String[] parts = idToken.split("\\.");
-            if (parts.length >= 2) {
-                byte[] decodedBytes = java.util.Base64.getUrlDecoder().decode(parts[1]);
-                String payloadJson = new String(decodedBytes, java.nio.charset.StandardCharsets.UTF_8);
-                org.json.JSONObject jsonObject = new org.json.JSONObject(payloadJson);
-                Map<String, String> map = new HashMap<>();
-                if (jsonObject.has("sub")) map.put("sub", jsonObject.getString("sub"));
-                if (jsonObject.has("user_id")) map.put("sub", jsonObject.getString("user_id"));
-                if (jsonObject.has("email")) map.put("email", jsonObject.getString("email"));
-                if (jsonObject.has("name")) map.put("name", jsonObject.getString("name"));
-                if (jsonObject.has("picture")) map.put("picture", jsonObject.getString("picture"));
-                return map;
-            }
-        } catch (Exception ignored) {
-        }
-        return java.util.Collections.emptyMap();
     }
 
     @Transactional

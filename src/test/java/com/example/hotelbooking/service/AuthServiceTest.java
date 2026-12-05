@@ -41,6 +41,8 @@ import com.example.hotelbooking.model.User;
 import com.example.hotelbooking.model.UserAuthProvider;
 import com.example.hotelbooking.repository.UserAuthProviderRepository;
 import com.example.hotelbooking.repository.UserRepository;
+import com.example.hotelbooking.security.FirebaseTokenVerifier;
+import com.example.hotelbooking.security.FirebaseTokenVerifier.VerifiedOAuthIdentity;
 import com.example.hotelbooking.security.jwt.JwtUtil;
 
 @ExtendWith(MockitoExtension.class)
@@ -67,6 +69,9 @@ class AuthServiceTest {
 
     @Mock
     private MailService mailService;
+
+    @Mock
+    private FirebaseTokenVerifier firebaseTokenVerifier;
 
     @InjectMocks
     private AuthService authService;
@@ -211,16 +216,22 @@ class AuthServiceTest {
     class OAuthTests {
 
         @Test
-        @DisplayName("OAuth Login thành công cho khách hàng mới: Tự động đăng ký và đăng nhập")
+        @DisplayName("OAuth Login thành công cho khách hàng mới khi chữ ký Firebase ID Token hợp lệ")
         void testOauthLogin_NewUser_Success() {
             OauthLoginDTO dto = OauthLoginDTO.builder()
                     .provider(AuthProviderTypeEnum.GOOGLE)
-                    .sub("google-uid-123456")
-                    .email("googleuser@gmail.com")
+                    .idToken("valid-signed-firebase-jwt")
                     .name("Google User")
                     .avatarUrl("https://photo.com/avt.jpg")
                     .build();
 
+            when(firebaseTokenVerifier.verifyIdToken("valid-signed-firebase-jwt"))
+                    .thenReturn(new VerifiedOAuthIdentity(
+                            "google-uid-123456",
+                            "googleuser@gmail.com",
+                            true,
+                            "Google User",
+                            "https://photo.com/avt.jpg"));
             when(userAuthProviderRepository.findByTypeAndProviderUserId(AuthProviderTypeEnum.GOOGLE, "google-uid-123456"))
                     .thenReturn(Optional.empty());
             when(userRepository.findByEmail("googleuser@gmail.com")).thenReturn(Optional.empty());
@@ -235,6 +246,44 @@ class AuthServiceTest {
             assertEquals("oauth-access-token", response.getAccessToken());
             verify(userRepository).save(any(User.class));
             verify(userAuthProviderRepository).save(any(UserAuthProvider.class));
+        }
+
+        @Test
+        @DisplayName("OAuth Login từ chối 401 khi gửi JWT giả mạo hoặc chuỗi UID thuần không qua verify chữ ký")
+        void testOauthLogin_ForgedOrRawUid_ThrowsInvalidCredentials() {
+            OauthLoginDTO forgedDto = OauthLoginDTO.builder()
+                    .provider(AuthProviderTypeEnum.GOOGLE)
+                    .idToken("eyJhbGciOiJub25lIn0.eyJzdWIiOiJhZG1pbiIsImVtYWlsIjoiYWRtaW5AZ21haWwuY29tIn0.")
+                    .build();
+
+            when(firebaseTokenVerifier.verifyIdToken(anyString()))
+                    .thenThrow(new InvalidCredentialsException("OAuth ID Token không hợp lệ"));
+
+            assertThrows(InvalidCredentialsException.class, () -> authService.oauthLogin(forgedDto));
+        }
+
+        @Test
+        @DisplayName("OAuth Login từ chối 403 khi email thuộc tài khoản Admin hoặc Host")
+        void testOauthLogin_HostOrAdminEmail_ThrowsAccessDenied() {
+            User hostUser = new User();
+            hostUser.setId(99L);
+            hostUser.setEmail("host@hotel.com");
+            hostUser.setRole(UserRoleEnum.ROLE_HOST);
+            hostUser.setIsActive(true);
+
+            OauthLoginDTO dto = OauthLoginDTO.builder()
+                    .provider(AuthProviderTypeEnum.GOOGLE)
+                    .idToken("valid-token-for-host-email")
+                    .build();
+
+            when(firebaseTokenVerifier.verifyIdToken("valid-token-for-host-email"))
+                    .thenReturn(new VerifiedOAuthIdentity("uid-host", "host@hotel.com", true, "Host", null));
+            when(userAuthProviderRepository.findByTypeAndProviderUserId(AuthProviderTypeEnum.GOOGLE, "uid-host"))
+                    .thenReturn(Optional.empty());
+            when(userRepository.findByEmail("host@hotel.com")).thenReturn(Optional.of(hostUser));
+
+            assertThrows(com.example.hotelbooking.exception.AccessDeniedException.class,
+                    () -> authService.oauthLogin(dto));
         }
     }
 
