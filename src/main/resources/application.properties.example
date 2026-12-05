@@ -8,6 +8,16 @@ spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
 spring.jpa.hibernate.ddl-auto=validate
 spring.jpa.show-sql=false
 
+spring.flyway.enabled=true
+spring.flyway.baseline-on-migrate=true
+spring.flyway.baseline-version=1
+spring.flyway.locations=classpath:db/migration
+
+minio.endpoint=http://localhost:9000
+minio.public-url=http://localhost:9000
+minio.access-key=<CHANGE_ME_MINIO_ADMIN_USER>
+minio.secret-key=<CHANGE_ME_MINIO_STRONG_PASSWORD>
+
 jwt.secret-key=<CHANGE_ME_GENERATE_256_BIT_SECRET>
 jwt.expiration-ms=900000
 jwt.access-token-expiration-ms=900000

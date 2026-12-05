@@ -21,8 +21,12 @@ FROM eclipse-temurin:21-jre-alpine AS runner
 
 WORKDIR /app
 
-# Create non-root user and group for security best practices
-RUN addgroup -S spring && adduser -S spring -G spring
+# Install curl for reliable container healthchecks and create non-root user
+RUN apk add --no-cache curl \
+    && addgroup -S spring \
+    && adduser -S spring -G spring \
+    && mkdir -p /app/logs /app/secrets \
+    && chown -R spring:spring /app
 
 # Copy compiled JAR from builder stage
 COPY --from=builder --chown=spring:spring /app/target/*.jar app.jar

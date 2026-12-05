@@ -3,8 +3,11 @@ target/
 *.jar
 *.war
 
-# Logs
+# Logs & Runtime Secrets (mounted at runtime, NEVER baked into image)
+logs/
 *.log
+secrets/
+src/main/resources/application.properties
 
 # Env
 .env
@@ -24,4 +27,5 @@ target/
 
 # Docker
 Dockerfile
+docker-compose.yml
 .dockerignore
