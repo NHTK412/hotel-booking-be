@@ -23,9 +23,14 @@ import com.example.hotelbooking.dto.auth.AuthLoginDTO;
 import com.example.hotelbooking.dto.auth.AuthRegisterDTO;
 import com.example.hotelbooking.dto.auth.AuthResponseDTO;
 import com.example.hotelbooking.dto.auth.RefreshTokenRequestDTO;
+import com.example.hotelbooking.dto.auth.ResetPasswordRequestDTO;
+import com.example.hotelbooking.dto.auth.SendOtpRequestDTO;
+import com.example.hotelbooking.dto.auth.VerifyOtpRequestDTO;
 import com.example.hotelbooking.enums.UserRoleEnum;
 import com.example.hotelbooking.exception.GlobalExceptionHandler;
 import com.example.hotelbooking.exception.InvalidCredentialsException;
+import com.example.hotelbooking.exception.TooManyRequestsException;
+import com.example.hotelbooking.security.AuthRateLimiter;
 import com.example.hotelbooking.service.AuthService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -38,6 +43,9 @@ class AuthControllerIntegrationTest {
 
     @Mock
     private AuthService authService;
+
+    @Mock
+    private AuthRateLimiter authRateLimiter;
 
     @InjectMocks
     private AuthController authController;
@@ -118,8 +126,8 @@ class AuthControllerIntegrationTest {
     class RegisterIntegrationTests {
 
         @Test
-        @DisplayName("200 OK: Đăng ký tài khoản thành công")
-        void testRegister_Success_Returns200() throws Exception {
+        @DisplayName("201 Created: Đăng ký tài khoản thành công")
+        void testRegister_Success_Returns201() throws Exception {
             AuthRegisterDTO registerDTO = new AuthRegisterDTO();
             registerDTO.setName("Nguyen Van C");
             registerDTO.setEmail("newuser@gmail.com");
@@ -139,8 +147,9 @@ class AuthControllerIntegrationTest {
             mockMvc.perform(post("/auth/register")
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(objectMapper.writeValueAsString(registerDTO)))
-                    .andExpect(status().isOk())
+                    .andExpect(status().isCreated())
                     .andExpect(jsonPath("$.success").value(true))
+                    .andExpect(jsonPath("$.code").value("CREATED"))
                     .andExpect(jsonPath("$.data.email").value("newuser@gmail.com"));
         }
 
@@ -219,6 +228,53 @@ class AuthControllerIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.success").value(true))
                     .andExpect(jsonPath("$.data").value(true));
+        }
+    }
+
+    @Nested
+    @DisplayName("OTP 6-Digit, Rate Limit & JSON Reset Password Integration Tests (HBV2-8)")
+    class OtpAndResetPasswordTests {
+
+        @Test
+        @DisplayName("400 Bad Request: verify-otp từ chối OTP 4 chữ số cũ, bắt buộc 6 chữ số")
+        void testVerifyOtp_Rejects4Digits_Returns400() throws Exception {
+            VerifyOtpRequestDTO dto = new VerifyOtpRequestDTO("customer@gmail.com", "1234");
+
+            mockMvc.perform(post("/auth/verify-otp")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(dto)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                    .andExpect(jsonPath("$.data.otp").exists());
+        }
+
+        @Test
+        @DisplayName("429 Too Many Requests: Vượt ngưỡng Redis Rate Limit trả 429 kèm Retry-After")
+        void testSendOtp_RateLimited_Returns429() throws Exception {
+            org.mockito.Mockito.doThrow(new TooManyRequestsException("Quá nhiều yêu cầu", 55))
+                    .when(authRateLimiter).checkIpRateLimit(any(), any());
+
+            SendOtpRequestDTO dto = new SendOtpRequestDTO("customer@gmail.com");
+            mockMvc.perform(post("/auth/send-otp")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(dto)))
+                    .andExpect(status().isTooManyRequests())
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                            .string("Retry-After", "55"))
+                    .andExpect(jsonPath("$.code").value("RATE_LIMIT_EXCEEDED"));
+        }
+
+        @Test
+        @DisplayName("400 Bad Request: reset-password từ chối query string hoặc mật khẩu yếu, bắt buộc JSON Body")
+        void testResetPassword_WeakPasswordOrNoBody_Returns400() throws Exception {
+            ResetPasswordRequestDTO weakDto = new ResetPasswordRequestDTO("valid-reset-token", "weakpass");
+
+            mockMvc.perform(post("/auth/reset-password")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(weakDto)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                    .andExpect(jsonPath("$.data.newPassword").exists());
         }
     }
 }
