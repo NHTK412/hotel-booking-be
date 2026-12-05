@@ -44,7 +44,7 @@ public class AuthController {
 
     @Operation(summary = "Đăng nhập bằng OAuth (Google / Facebook)", description = "Dành riêng cho Khách hàng (Customer). Hệ thống xác thực chữ ký số Firebase ID Token và tự động liên kết tài khoản theo email")
     @PostMapping("/oauth")
-    public ResponseEntity<ApiResponse<AuthResponseDTO>> oauthLogin(@RequestBody OauthLoginDTO oauthLoginDTO) {
+    public ResponseEntity<ApiResponse<AuthResponseDTO>> oauthLogin(@Valid @RequestBody OauthLoginDTO oauthLoginDTO) {
         AuthResponseDTO authResponse = authService.oauthLogin(oauthLoginDTO);
         return ResponseEntity.ok(new ApiResponse<>(true, "Đăng nhập OAuth thành công", authResponse));
     }
