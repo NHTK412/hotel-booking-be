@@ -86,11 +86,15 @@ public class FileUploadService {
 
     @Transactional
     public boolean deleteFile(String fileUrl) {
-        UploadedFile uploadedFile = uploadedFileRepository.findByFileUrl(fileUrl)
-                .orElseThrow(() -> new NotFoundException("File Not Found"));
-
-        uploadedFileRepository.delete(uploadedFile);
-        return true;
+        if (fileUrl == null || fileUrl.isBlank()) {
+            return false;
+        }
+        return uploadedFileRepository.findByFileUrl(fileUrl)
+                .map(file -> {
+                    uploadedFileRepository.delete(file);
+                    return true;
+                })
+                .orElse(false);
     }
 
     @Transactional

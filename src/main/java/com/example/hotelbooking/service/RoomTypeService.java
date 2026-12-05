@@ -156,22 +156,27 @@ public class RoomTypeService {
         roomType.setName(roomTypeRequestDTO.getName());
         roomType.setPrice(roomTypeRequestDTO.getPrice());
         roomType.setDiscount(roomTypeRequestDTO.getDiscount());
+        roomType.setDescription(roomTypeRequestDTO.getDescription());
+        roomType.setCapacity(roomTypeRequestDTO.getCapacity());
+        roomType.setBedroom(roomTypeRequestDTO.getBedroom());
 
-        if (roomType.getImage() != null) {
-            fileUploadService.deleteFile(roomType.getImage());
+        if (roomType.getImage() != null && !roomType.getImage().equals(roomTypeRequestDTO.getImage())) {
+            fileUploadService.deleteFileByPublicId(roomType.getImage());
         }
-        if (roomType.getImagesPreview() != null) {
-            roomType.getImagesPreview().forEach(fileUploadService::deleteFile);
-        }
-
         if (roomTypeRequestDTO.getImage() != null) {
             roomType.setImage(roomTypeRequestDTO.getImage());
-            fileUploadService.deleteFileByPublicId(roomTypeRequestDTO.getImage());
+            fileUploadService.deleteFile(roomTypeRequestDTO.getImage());
         }
 
         if (roomTypeRequestDTO.getImagesPreview() != null) {
-            roomType.setImagesPreview(roomTypeRequestDTO.getImagesPreview());
-            roomTypeRequestDTO.getImagesPreview().forEach(fileUploadService::deleteFileByPublicId);
+            List<String> newPreview = roomTypeRequestDTO.getImagesPreview();
+            if (roomType.getImagesPreview() != null) {
+                roomType.getImagesPreview().stream()
+                        .filter(oldImg -> !newPreview.contains(oldImg))
+                        .forEach(fileUploadService::deleteFileByPublicId);
+            }
+            newPreview.forEach(fileUploadService::deleteFile);
+            roomType.setImagesPreview(newPreview);
         }
 
         if (roomTypeRequestDTO.getStatus() != null) {

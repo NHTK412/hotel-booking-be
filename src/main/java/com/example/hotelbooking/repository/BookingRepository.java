@@ -225,4 +225,22 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
 
         List<Booking> findByStatusAndCheckInAtBefore(BookingStatusEnum status, LocalDateTime dateTime);
 
+        @Query(nativeQuery = true, value = """
+                        SELECT MONTH(b.check_in_at) AS month, COUNT(*) AS totalBookings
+                        FROM bookings b
+                        INNER JOIN rooms r ON b.room_id = r.room_id
+                        INNER JOIN room_types rt ON r.roomtype_id = rt.roomtype_id
+                        INNER JOIN accommodations a ON a.accommodation_id = rt.accommodation_id
+                        WHERE b.check_in_at >= :startDateTime
+                          AND b.check_in_at < :endDateTime
+                          AND b.status = 'CHECKED_OUT'
+                          AND a.accommodation_id = :accommodationId
+                        GROUP BY MONTH(b.check_in_at)
+                        ORDER BY month
+                        """)
+        List<Map<String, Object>> countBookingsByMonthForAccommodation(
+                        @Param("accommodationId") Long accommodationId,
+                        @Param("startDateTime") LocalDateTime startDateTime,
+                        @Param("endDateTime") LocalDateTime endDateTime);
+
 }
