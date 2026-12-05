@@ -28,6 +28,7 @@ import com.example.hotelbooking.repository.AccommodationRepository;
 import com.example.hotelbooking.repository.AccommodationStaffRepository;
 import com.example.hotelbooking.repository.UserAuthProviderRepository;
 import com.example.hotelbooking.repository.UserRepository;
+import com.example.hotelbooking.security.SessionTokenManager;
 
 import jakarta.transaction.Transactional;
 
@@ -44,18 +45,21 @@ public class UserService {
         private final AccommodationStaffRepository accommodationStaffRepository;
         private final FileUploadService fileUploadService;
         private final PasswordEncoder passwordEncoder;
+        private final SessionTokenManager sessionTokenManager;
 
         public UserService(UserRepository userRepository, UserAuthProviderRepository userAuthProviderRepository,
                         AccommodationRepository accommodationRepository,
                         AccommodationStaffRepository accommodationStaffRepository,
                         FileUploadService fileUploadService,
-                        PasswordEncoder passwordEncoder) {
+                        PasswordEncoder passwordEncoder,
+                        SessionTokenManager sessionTokenManager) {
                 this.userRepository = userRepository;
                 this.userAuthProviderRepository = userAuthProviderRepository;
                 this.accommodationRepository = accommodationRepository;
                 this.accommodationStaffRepository = accommodationStaffRepository;
                 this.fileUploadService = fileUploadService;
                 this.passwordEncoder = passwordEncoder;
+                this.sessionTokenManager = sessionTokenManager;
         }
 
         private UserResponseDTO convertToUserResponseDTO(User user) {
@@ -98,19 +102,24 @@ public class UserService {
                 User user = userAuthProvider.getUser();
 
                 user.setName(userRequestDTO.getName());
-                user.setEmail(userRequestDTO.getEmail());
+                if (userRequestDTO.getEmail() != null
+                                && !userRequestDTO.getEmail().isBlank()
+                                && !userRequestDTO.getEmail().equalsIgnoreCase(user.getEmail())) {
+                        throw new BadRequestException("Không được phép thay đổi địa chỉ email trực tiếp qua cập nhật hồ sơ.");
+                }
                 user.setPhone(userRequestDTO.getPhone());
                 user.setBirthday(userRequestDTO.getBirthday());
                 user.setGender(userRequestDTO.getGender());
                 user.setAddress(userRequestDTO.getAddress());
 
-                if (user.getAvatarUrl() != null) {
-                        fileUploadService.deleteFileByPublicId(user.getAvatarUrl());
-                }
-
-                if (userRequestDTO.getAvatarUrl() != null) {
-                        user.setAvatarUrl(userRequestDTO.getAvatarUrl());
-                        fileUploadService.deleteFile(user.getAvatarUrl());
+                String newAvatar = userRequestDTO.getAvatarUrl();
+                String oldAvatar = user.getAvatarUrl();
+                if (newAvatar != null && !newAvatar.isBlank() && !newAvatar.equals(oldAvatar)) {
+                        if (oldAvatar != null && !oldAvatar.isBlank() && !"avt.png".equalsIgnoreCase(oldAvatar)) {
+                                fileUploadService.deleteFileByPublicId(oldAvatar);
+                        }
+                        user.setAvatarUrl(newAvatar);
+                        fileUploadService.deleteFile(newAvatar);
                 }
 
                 User updatedUser = userRepository.save(user);
@@ -356,6 +365,10 @@ public class UserService {
                 user.setIsActive(status == StatusEnum.ACTIVE);
                 User savedUser = userRepository.save(user);
 
+                if (status == StatusEnum.INACTIVE) {
+                        sessionTokenManager.revokeAllUserSessions(userId);
+                }
+
                 return convertToUserResponseDTO(savedUser);
         }
 
@@ -467,6 +480,7 @@ public class UserService {
 
                 user.setIsDeleted(true);
                 userRepository.save(user);
+                sessionTokenManager.revokeAllUserSessions(userId);
         }
 
         @Transactional

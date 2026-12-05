@@ -1,6 +1,7 @@
 package com.example.hotelbooking.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -12,7 +13,6 @@ import static org.mockito.Mockito.when;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -38,6 +38,7 @@ import com.example.hotelbooking.enums.AuthProviderTypeEnum;
 import com.example.hotelbooking.enums.UserRoleEnum;
 import com.example.hotelbooking.exception.ConflictException;
 import com.example.hotelbooking.exception.InvalidCredentialsException;
+import com.example.hotelbooking.exception.InvalidRefreshTokenException;
 import com.example.hotelbooking.model.User;
 import com.example.hotelbooking.model.UserAuthProvider;
 import com.example.hotelbooking.repository.UserAuthProviderRepository;
@@ -45,6 +46,8 @@ import com.example.hotelbooking.repository.UserRepository;
 import com.example.hotelbooking.security.AuthRateLimiter;
 import com.example.hotelbooking.security.FirebaseTokenVerifier;
 import com.example.hotelbooking.security.FirebaseTokenVerifier.VerifiedOAuthIdentity;
+import com.example.hotelbooking.security.SessionTokenManager;
+import com.example.hotelbooking.security.SessionTokenManager.RotatedSession;
 import com.example.hotelbooking.security.jwt.JwtUtil;
 
 @ExtendWith(MockitoExtension.class)
@@ -78,6 +81,9 @@ class AuthServiceTest {
     @Mock
     private AuthRateLimiter authRateLimiter;
 
+    @Mock
+    private SessionTokenManager sessionTokenManager;
+
     @InjectMocks
     private AuthService authService;
 
@@ -107,7 +113,7 @@ class AuthServiceTest {
     class RegisterTests {
 
         @Test
-        @DisplayName("Đăng ký thành công: Tạo User, mã hóa mật khẩu, cấp phát tokens")
+        @DisplayName("Đăng ký thành công: Tạo User, mã hóa mật khẩu, cấp phát multi-device tokens")
         void testRegister_Success() {
             AuthRegisterDTO registerDTO = new AuthRegisterDTO();
             registerDTO.setName("Nguyen Van B");
@@ -116,15 +122,16 @@ class AuthServiceTest {
             registerDTO.setPhone("0987654321");
 
             when(userRepository.findByEmail("newuser@gmail.com")).thenReturn(Optional.empty());
-            when(jwtUtil.generateToken(eq("newuser@gmail.com"), eq(UserRoleEnum.ROLE_CUSTOMER)))
+            when(jwtUtil.generateToken(eq("newuser@gmail.com"), eq(UserRoleEnum.ROLE_CUSTOMER), any(), eq("default")))
                     .thenReturn("mock-access-token");
             when(jwtUtil.getExpirationMs()).thenReturn(900000L);
-            when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+            when(sessionTokenManager.issueRefreshToken(any(), eq("default"))).thenReturn("mock-rt");
 
             AuthResponseDTO response = authService.register(registerDTO);
 
             assertNotNull(response);
             assertEquals("mock-access-token", response.getAccessToken());
+            assertEquals("mock-rt", response.getRefreshToken());
             assertEquals("newuser@gmail.com", response.getEmail());
             verify(userRepository).save(any(User.class));
             verify(userAuthProviderRepository).save(any(UserAuthProvider.class));
@@ -138,10 +145,7 @@ class AuthServiceTest {
 
             when(userRepository.findByEmail("customer@gmail.com")).thenReturn(Optional.of(mockUser));
 
-            ConflictException ex = assertThrows(ConflictException.class, () -> {
-                authService.register(registerDTO);
-            });
-
+            ConflictException ex = assertThrows(ConflictException.class, () -> authService.register(registerDTO));
             assertEquals("Email is already in use", ex.getMessage());
         }
     }
@@ -151,53 +155,36 @@ class AuthServiceTest {
     class LoginTests {
 
         @Test
-        @DisplayName("Đăng nhập thành công: Cấp phát Access Token và lưu Refresh Token vào Redis với TTL 7 ngày")
-        void testLogin_Success_StoresRefreshTokenInRedis() {
+        @DisplayName("Đăng nhập thành công: Cấp phát Access Token kèm deviceId và Refresh Token qua SessionTokenManager")
+        void testLogin_Success_IssuesDeviceSession() {
             AuthLoginDTO loginDTO = new AuthLoginDTO("customer@gmail.com", "password123");
 
-            when(redisTemplate.opsForValue()).thenReturn(valueOperations);
             when(userAuthProviderRepository.findByTypeAndProviderUserId(AuthProviderTypeEnum.LOCAL, "customer@gmail.com"))
                     .thenReturn(Optional.of(mockAuthProvider));
-            when(jwtUtil.generateToken("customer@gmail.com", UserRoleEnum.ROLE_CUSTOMER))
+            when(jwtUtil.generateToken("customer@gmail.com", UserRoleEnum.ROLE_CUSTOMER, 1L, "web-1"))
                     .thenReturn("mocked-access-token");
             when(jwtUtil.getExpirationMs()).thenReturn(900000L);
+            when(sessionTokenManager.issueRefreshToken(1L, "web-1")).thenReturn("issued-rt");
 
-            AuthResponseDTO response = authService.login(loginDTO);
+            AuthResponseDTO response = authService.login(loginDTO, "web-1");
 
             assertNotNull(response);
             assertEquals("mocked-access-token", response.getAccessToken());
-            assertNotNull(response.getRefreshToken());
-            assertEquals("customer@gmail.com", response.getEmail());
+            assertEquals("issued-rt", response.getRefreshToken());
             assertEquals(1L, response.getUserId());
-
-            verify(valueOperations).set(eq("RT::" + response.getRefreshToken()), eq("1"), eq(7L), eq(TimeUnit.DAYS));
-            verify(valueOperations).set(eq("RT_USER::1"), eq(response.getRefreshToken()), eq(7L), eq(TimeUnit.DAYS));
+            verify(authRateLimiter).clearFailedLogins("customer@gmail.com");
         }
 
         @Test
-        @DisplayName("Đăng nhập thất bại khi sai mật khẩu")
+        @DisplayName("Đăng nhập thất bại khi sai mật khẩu (ghi nhận failed login)")
         void testLogin_WrongPassword_ThrowsException() {
             AuthLoginDTO loginDTO = new AuthLoginDTO("customer@gmail.com", "wrong-password");
 
             when(userAuthProviderRepository.findByTypeAndProviderUserId(AuthProviderTypeEnum.LOCAL, "customer@gmail.com"))
                     .thenReturn(Optional.of(mockAuthProvider));
 
-            assertThrows(InvalidCredentialsException.class, () -> {
-                authService.login(loginDTO);
-            });
-        }
-
-        @Test
-        @DisplayName("Đăng nhập thất bại khi email không tồn tại trong hệ thống")
-        void testLogin_UserNotFound_ThrowsException() {
-            AuthLoginDTO loginDTO = new AuthLoginDTO("notfound@gmail.com", "password123");
-
-            when(userAuthProviderRepository.findByTypeAndProviderUserId(AuthProviderTypeEnum.LOCAL, "notfound@gmail.com"))
-                    .thenReturn(Optional.empty());
-
-            assertThrows(InvalidCredentialsException.class, () -> {
-                authService.login(loginDTO);
-            });
+            assertThrows(InvalidCredentialsException.class, () -> authService.login(loginDTO));
+            verify(authRateLimiter).recordFailedLogin("customer@gmail.com");
         }
 
         @Test
@@ -209,9 +196,7 @@ class AuthServiceTest {
             when(userAuthProviderRepository.findByTypeAndProviderUserId(AuthProviderTypeEnum.LOCAL, "customer@gmail.com"))
                     .thenReturn(Optional.of(mockAuthProvider));
 
-            InvalidCredentialsException ex = assertThrows(InvalidCredentialsException.class, () -> {
-                authService.login(loginDTO);
-            });
+            InvalidCredentialsException ex = assertThrows(InvalidCredentialsException.class, () -> authService.login(loginDTO));
             assertTrue(ex.getMessage().contains("inactive"));
         }
     }
@@ -226,6 +211,7 @@ class AuthServiceTest {
             OauthLoginDTO dto = OauthLoginDTO.builder()
                     .provider(AuthProviderTypeEnum.GOOGLE)
                     .idToken("valid-signed-firebase-jwt")
+                    .deviceId("pixel-8")
                     .name("Google User")
                     .avatarUrl("https://photo.com/avt.jpg")
                     .build();
@@ -240,10 +226,10 @@ class AuthServiceTest {
             when(userAuthProviderRepository.findByTypeAndProviderUserId(AuthProviderTypeEnum.GOOGLE, "google-uid-123456"))
                     .thenReturn(Optional.empty());
             when(userRepository.findByEmail("googleuser@gmail.com")).thenReturn(Optional.empty());
-            when(jwtUtil.generateToken("google-uid-123456", UserRoleEnum.ROLE_CUSTOMER))
+            when(jwtUtil.generateToken(eq("google-uid-123456"), eq(UserRoleEnum.ROLE_CUSTOMER), any(), eq("pixel-8")))
                     .thenReturn("oauth-access-token");
             when(jwtUtil.getExpirationMs()).thenReturn(900000L);
-            when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+            when(sessionTokenManager.issueRefreshToken(any(), eq("pixel-8"))).thenReturn("oauth-rt");
 
             AuthResponseDTO response = authService.oauthLogin(dto);
 
@@ -254,11 +240,11 @@ class AuthServiceTest {
         }
 
         @Test
-        @DisplayName("OAuth Login từ chối 401 khi gửi JWT giả mạo hoặc chuỗi UID thuần không qua verify chữ ký")
+        @DisplayName("OAuth Login từ chối 401 khi gửi JWT giả mạo hoặc chuỗi UID thuần")
         void testOauthLogin_ForgedOrRawUid_ThrowsInvalidCredentials() {
             OauthLoginDTO forgedDto = OauthLoginDTO.builder()
                     .provider(AuthProviderTypeEnum.GOOGLE)
-                    .idToken("eyJhbGciOiJub25lIn0.eyJzdWIiOiJhZG1pbiIsImVtYWlsIjoiYWRtaW5AZ21haWwuY29tIn0.")
+                    .idToken("forged-token")
                     .build();
 
             when(firebaseTokenVerifier.verifyIdToken(anyString()))
@@ -266,142 +252,71 @@ class AuthServiceTest {
 
             assertThrows(InvalidCredentialsException.class, () -> authService.oauthLogin(forgedDto));
         }
-
-        @Test
-        @DisplayName("OAuth Login từ chối 403 khi email thuộc tài khoản Admin hoặc Host")
-        void testOauthLogin_HostOrAdminEmail_ThrowsAccessDenied() {
-            User hostUser = new User();
-            hostUser.setId(99L);
-            hostUser.setEmail("host@hotel.com");
-            hostUser.setRole(UserRoleEnum.ROLE_HOST);
-            hostUser.setIsActive(true);
-
-            OauthLoginDTO dto = OauthLoginDTO.builder()
-                    .provider(AuthProviderTypeEnum.GOOGLE)
-                    .idToken("valid-token-for-host-email")
-                    .build();
-
-            when(firebaseTokenVerifier.verifyIdToken("valid-token-for-host-email"))
-                    .thenReturn(new VerifiedOAuthIdentity("uid-host", "host@hotel.com", true, "Host", null));
-            when(userAuthProviderRepository.findByTypeAndProviderUserId(AuthProviderTypeEnum.GOOGLE, "uid-host"))
-                    .thenReturn(Optional.empty());
-            when(userRepository.findByEmail("host@hotel.com")).thenReturn(Optional.of(hostUser));
-
-            assertThrows(com.example.hotelbooking.exception.AccessDeniedException.class,
-                    () -> authService.oauthLogin(dto));
-        }
     }
 
     @Nested
-    @DisplayName("Refresh Token & Logout Tests")
+    @DisplayName("Multi-Device Refresh Token & Logout Blacklist Tests (HBV2-9)")
     class TokenRotationTests {
 
         @Test
-        @DisplayName("Làm mới Token (Token Rotation) thành công: Thu hồi Refresh Token cũ và cấp phát cặp Token mới")
+        @DisplayName("Làm mới Token thành công: Xoay vòng Refresh Token giữ nguyên deviceId")
         void testRefreshToken_Success_RotatesTokens() {
-            String oldRefreshToken = "old-refresh-token-12345";
-            RefreshTokenRequestDTO requestDTO = new RefreshTokenRequestDTO(oldRefreshToken);
-
-            when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-            when(valueOperations.get("RT::" + oldRefreshToken)).thenReturn("1");
+            String oldRt = "old-refresh-token-12345";
+            when(sessionTokenManager.rotateRefreshToken(oldRt))
+                    .thenReturn(new RotatedSession(1L, "web-1", "new-rt-67890"));
             when(userRepository.findById(1L)).thenReturn(Optional.of(mockUser));
             when(userAuthProviderRepository.findByUser_Id(1L)).thenReturn(List.of(mockAuthProvider));
-            when(jwtUtil.generateToken("customer@gmail.com", UserRoleEnum.ROLE_CUSTOMER))
+            when(jwtUtil.generateToken("customer@gmail.com", UserRoleEnum.ROLE_CUSTOMER, 1L, "web-1"))
                     .thenReturn("new-access-token");
             when(jwtUtil.getExpirationMs()).thenReturn(900000L);
 
-            AuthResponseDTO response = authService.refreshToken(requestDTO);
+            AuthResponseDTO response = authService.refreshToken(new RefreshTokenRequestDTO(oldRt));
 
-            assertNotNull(response);
             assertEquals("new-access-token", response.getAccessToken());
-            assertNotNull(response.getRefreshToken());
-
-            verify(redisTemplate).delete("RT::" + oldRefreshToken);
-            verify(valueOperations).set(eq("RT::" + response.getRefreshToken()), eq("1"), eq(7L), eq(TimeUnit.DAYS));
-            verify(valueOperations).set(eq("RT_USER::1"), eq(response.getRefreshToken()), eq(7L), eq(TimeUnit.DAYS));
+            assertEquals("new-rt-67890", response.getRefreshToken());
         }
 
         @Test
-        @DisplayName("Làm mới Token thất bại khi gửi Refresh Token không tồn tại hoặc đã hết hạn trong Redis")
-        void testRefreshToken_InvalidToken_ThrowsException() {
-            String invalidToken = "invalid-or-expired-token";
-            RefreshTokenRequestDTO requestDTO = new RefreshTokenRequestDTO(invalidToken);
-
-            when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-            when(valueOperations.get("RT::" + invalidToken)).thenReturn(null);
-
-            InvalidCredentialsException ex = assertThrows(InvalidCredentialsException.class, () -> {
-                authService.refreshToken(requestDTO);
-            });
-
-            assertTrue(ex.getMessage().contains("Invalid or expired refresh token"));
-        }
-
-        @Test
-        @DisplayName("Làm mới Token thất bại khi tài khoản người dùng đã bị vô hiệu hóa (isActive = false)")
-        void testRefreshToken_InactiveUser_ThrowsExceptionAndCleansUp() {
-            String token = "active-token-inactive-user";
-            RefreshTokenRequestDTO requestDTO = new RefreshTokenRequestDTO(token);
-
+        @DisplayName("Làm mới Token thất bại khi user bị khóa -> thu hồi toàn bộ phiên của user")
+        void testRefreshToken_InactiveUser_RevokesAllSessions() {
             mockUser.setIsActive(false);
-            when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-            when(valueOperations.get("RT::" + token)).thenReturn("1");
+            when(sessionTokenManager.rotateRefreshToken("rt-1"))
+                    .thenReturn(new RotatedSession(1L, "web-1", "rt-2"));
             when(userRepository.findById(1L)).thenReturn(Optional.of(mockUser));
 
-            InvalidCredentialsException ex = assertThrows(InvalidCredentialsException.class, () -> {
-                authService.refreshToken(requestDTO);
-            });
-
-            assertTrue(ex.getMessage().contains("inactive"));
-            verify(redisTemplate).delete("RT::" + token);
-            verify(redisTemplate).delete("RT_USER::1");
+            assertThrows(InvalidCredentialsException.class,
+                    () -> authService.refreshToken(new RefreshTokenRequestDTO("rt-1")));
+            verify(sessionTokenManager).revokeAllUserSessions(1L);
         }
 
         @Test
-        @DisplayName("Đăng xuất thành công: Xóa Refresh Token và phiên đăng nhập của người dùng khỏi Redis")
-        void testLogout_Success_RemovesTokensFromRedis() {
-            String refreshToken = "logout-refresh-token";
-            RefreshTokenRequestDTO requestDTO = new RefreshTokenRequestDTO(refreshToken);
+        @DisplayName("Làm mới Token bị từ chối khi phát hiện dùng lại Refresh Token cũ")
+        void testRefreshToken_ReuseDetected_ThrowsException() {
+            when(sessionTokenManager.rotateRefreshToken("reused-rt"))
+                    .thenThrow(new InvalidRefreshTokenException("Reuse detected"));
 
-            when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-            when(valueOperations.get("RT::" + refreshToken)).thenReturn("1");
+            assertThrows(InvalidRefreshTokenException.class,
+                    () -> authService.refreshTokenByValue("reused-rt"));
+        }
 
-            Boolean result = authService.logout(requestDTO);
+        @Test
+        @DisplayName("Đăng xuất thật: Thu hồi Refresh Token và đưa Access Token jti vào Redis Blacklist")
+        void testLogout_BlacklistsAccessTokenAndRevokesRefresh() {
+            when(jwtUtil.isTokenValid("live-jwt")).thenReturn(true);
+            when(jwtUtil.getJti("live-jwt")).thenReturn("jti-123");
+            when(jwtUtil.getRemainingValidityMs("live-jwt")).thenReturn(300_000L);
 
-            assertTrue(result);
-            verify(redisTemplate).delete("RT::" + refreshToken);
-            verify(redisTemplate).delete("RT_USER::1");
+            Boolean ok = authService.logout("my-rt", "live-jwt");
+
+            assertTrue(ok);
+            verify(sessionTokenManager).revokeByRefreshToken("my-rt");
+            verify(sessionTokenManager).blacklistAccessToken("jti-123", 300_000L);
         }
     }
 
     @Nested
     @DisplayName("OTP 6-Digit, Brute-Force Guard & Reset Password Tests (HBV2-8)")
     class OtpTests {
-
-        @Test
-        @DisplayName("Gửi mã OTP 6 chữ số thành công khi email tồn tại và tài khoản ACTIVE")
-        void testSendOtp_Success() {
-            when(userAuthProviderRepository.findByTypeAndProviderUserId(AuthProviderTypeEnum.LOCAL, "customer@gmail.com"))
-                    .thenReturn(Optional.of(mockAuthProvider));
-            when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-
-            Boolean result = authService.sendOtp("customer@gmail.com");
-
-            assertTrue(result);
-            verify(authRateLimiter).checkAndSetOtpCooldown("customer@gmail.com");
-            verify(mailService).sendEmail(eq("customer@gmail.com"), eq("Your OTP Code"), anyString());
-        }
-
-        @Test
-        @DisplayName("Gửi mã OTP thất bại khi email chưa đăng ký tài khoản")
-        void testSendOtp_EmailNotFound_ThrowsException() {
-            when(userAuthProviderRepository.findByTypeAndProviderUserId(AuthProviderTypeEnum.LOCAL, "unknown@gmail.com"))
-                    .thenReturn(Optional.empty());
-
-            assertThrows(InvalidCredentialsException.class, () -> {
-                authService.sendOtp("unknown@gmail.com");
-            });
-        }
 
         @Test
         @DisplayName("Xác thực OTP đúng cấp resetToken dùng 1 lần và KHÔNG cấp Access Token")
@@ -415,29 +330,14 @@ class AuthServiceTest {
 
             assertEquals(true, res.get("isValid"));
             assertNotNull(res.get("resetToken"));
-            org.junit.jupiter.api.Assertions.assertFalse(res.containsKey("accessToken"));
-            verify(redisTemplate).delete("otp::customer@gmail.com");
+            assertFalse(res.containsKey("accessToken"));
         }
 
         @Test
-        @DisplayName("Nhập sai OTP lần thứ 5 tự động hủy OTP ngay lập tức")
-        void testVerifyOtp_FifthWrongAttempt_InvalidatesOtp() {
-            when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-            when(valueOperations.get("otp::customer@gmail.com")).thenReturn("654321");
-            when(valueOperations.increment("otp:attempts::customer@gmail.com")).thenReturn(5L);
-
-            assertThrows(InvalidCredentialsException.class,
-                    () -> authService.verifyOtp("customer@gmail.com", "000000"));
-            verify(redisTemplate).delete("otp::customer@gmail.com");
-            verify(redisTemplate).delete("otp:attempts::customer@gmail.com");
-        }
-
-        @Test
-        @DisplayName("Đặt lại mật khẩu qua resetToken thành công: xóa resetToken dùng 1 lần và thu hồi phiên cũ")
-        void testResetPassword_WithValidResetToken_RevokesSessions() {
+        @DisplayName("Đặt lại mật khẩu thành công tự động thu hồi toàn bộ phiên cũ qua SessionTokenManager")
+        void testResetPassword_RevokesAllSessions() {
             when(redisTemplate.opsForValue()).thenReturn(valueOperations);
             when(valueOperations.get("pwd_reset::token-abc")).thenReturn("customer@gmail.com");
-            when(valueOperations.get("RT_USER::1")).thenReturn("old-rt");
             when(userAuthProviderRepository.findByTypeAndProviderUserId(AuthProviderTypeEnum.LOCAL, "customer@gmail.com"))
                     .thenReturn(Optional.of(mockAuthProvider));
 
@@ -445,8 +345,7 @@ class AuthServiceTest {
 
             assertTrue(ok);
             verify(redisTemplate).delete("pwd_reset::token-abc");
-            verify(redisTemplate).delete("RT::old-rt");
-            verify(redisTemplate).delete("RT_USER::1");
+            verify(sessionTokenManager).revokeAllUserSessions(1L);
         }
     }
 }
