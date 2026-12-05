@@ -33,6 +33,7 @@ import com.example.hotelbooking.dto.auth.AuthRegisterDTO;
 import com.example.hotelbooking.dto.auth.AuthResponseDTO;
 import com.example.hotelbooking.dto.auth.OauthLoginDTO;
 import com.example.hotelbooking.dto.auth.RefreshTokenRequestDTO;
+import com.example.hotelbooking.dto.auth.ResetPasswordRequestDTO;
 import com.example.hotelbooking.enums.AuthProviderTypeEnum;
 import com.example.hotelbooking.enums.UserRoleEnum;
 import com.example.hotelbooking.exception.ConflictException;
@@ -41,6 +42,7 @@ import com.example.hotelbooking.model.User;
 import com.example.hotelbooking.model.UserAuthProvider;
 import com.example.hotelbooking.repository.UserAuthProviderRepository;
 import com.example.hotelbooking.repository.UserRepository;
+import com.example.hotelbooking.security.AuthRateLimiter;
 import com.example.hotelbooking.security.FirebaseTokenVerifier;
 import com.example.hotelbooking.security.FirebaseTokenVerifier.VerifiedOAuthIdentity;
 import com.example.hotelbooking.security.jwt.JwtUtil;
@@ -72,6 +74,9 @@ class AuthServiceTest {
 
     @Mock
     private FirebaseTokenVerifier firebaseTokenVerifier;
+
+    @Mock
+    private AuthRateLimiter authRateLimiter;
 
     @InjectMocks
     private AuthService authService;
@@ -370,11 +375,11 @@ class AuthServiceTest {
     }
 
     @Nested
-    @DisplayName("OTP Sending Tests")
+    @DisplayName("OTP 6-Digit, Brute-Force Guard & Reset Password Tests (HBV2-8)")
     class OtpTests {
 
         @Test
-        @DisplayName("Gửi mã OTP thành công khi email tồn tại")
+        @DisplayName("Gửi mã OTP 6 chữ số thành công khi email tồn tại và tài khoản ACTIVE")
         void testSendOtp_Success() {
             when(userAuthProviderRepository.findByTypeAndProviderUserId(AuthProviderTypeEnum.LOCAL, "customer@gmail.com"))
                     .thenReturn(Optional.of(mockAuthProvider));
@@ -383,6 +388,7 @@ class AuthServiceTest {
             Boolean result = authService.sendOtp("customer@gmail.com");
 
             assertTrue(result);
+            verify(authRateLimiter).checkAndSetOtpCooldown("customer@gmail.com");
             verify(mailService).sendEmail(eq("customer@gmail.com"), eq("Your OTP Code"), anyString());
         }
 
@@ -395,6 +401,52 @@ class AuthServiceTest {
             assertThrows(InvalidCredentialsException.class, () -> {
                 authService.sendOtp("unknown@gmail.com");
             });
+        }
+
+        @Test
+        @DisplayName("Xác thực OTP đúng cấp resetToken dùng 1 lần và KHÔNG cấp Access Token")
+        void testVerifyOtp_Valid6Digits_ReturnsResetTokenOnly() {
+            when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+            when(valueOperations.get("otp::customer@gmail.com")).thenReturn("654321");
+            when(userAuthProviderRepository.findByTypeAndProviderUserId(AuthProviderTypeEnum.LOCAL, "customer@gmail.com"))
+                    .thenReturn(Optional.of(mockAuthProvider));
+
+            var res = authService.verifyOtp("customer@gmail.com", "654321");
+
+            assertEquals(true, res.get("isValid"));
+            assertNotNull(res.get("resetToken"));
+            org.junit.jupiter.api.Assertions.assertFalse(res.containsKey("accessToken"));
+            verify(redisTemplate).delete("otp::customer@gmail.com");
+        }
+
+        @Test
+        @DisplayName("Nhập sai OTP lần thứ 5 tự động hủy OTP ngay lập tức")
+        void testVerifyOtp_FifthWrongAttempt_InvalidatesOtp() {
+            when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+            when(valueOperations.get("otp::customer@gmail.com")).thenReturn("654321");
+            when(valueOperations.increment("otp:attempts::customer@gmail.com")).thenReturn(5L);
+
+            assertThrows(InvalidCredentialsException.class,
+                    () -> authService.verifyOtp("customer@gmail.com", "000000"));
+            verify(redisTemplate).delete("otp::customer@gmail.com");
+            verify(redisTemplate).delete("otp:attempts::customer@gmail.com");
+        }
+
+        @Test
+        @DisplayName("Đặt lại mật khẩu qua resetToken thành công: xóa resetToken dùng 1 lần và thu hồi phiên cũ")
+        void testResetPassword_WithValidResetToken_RevokesSessions() {
+            when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+            when(valueOperations.get("pwd_reset::token-abc")).thenReturn("customer@gmail.com");
+            when(valueOperations.get("RT_USER::1")).thenReturn("old-rt");
+            when(userAuthProviderRepository.findByTypeAndProviderUserId(AuthProviderTypeEnum.LOCAL, "customer@gmail.com"))
+                    .thenReturn(Optional.of(mockAuthProvider));
+
+            Boolean ok = authService.resetPassword(new ResetPasswordRequestDTO("token-abc", "NewStrongPass123"));
+
+            assertTrue(ok);
+            verify(redisTemplate).delete("pwd_reset::token-abc");
+            verify(redisTemplate).delete("RT::old-rt");
+            verify(redisTemplate).delete("RT_USER::1");
         }
     }
 }
