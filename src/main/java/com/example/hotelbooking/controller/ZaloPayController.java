@@ -39,8 +39,10 @@ public class ZaloPayController {
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @Valid @RequestBody CreateOrderRequest req) throws Exception {
 
-        String username = userDetails.getUsername();
-        ZaloPayResponseDTO res = zaloPayService.createOrder(username, req);
+        if (userDetails == null) {
+            throw new com.example.hotelbooking.exception.AccessDeniedException("Yêu cầu đăng nhập hợp lệ.");
+        }
+        ZaloPayResponseDTO res = zaloPayService.createOrder(userDetails.getUserId(), userDetails.getUsername(), req);
         return ResponseEntity.ok(new ApiResponse<>(true, "Tạo đơn hàng ZaloPay thành công", res));
     }
 

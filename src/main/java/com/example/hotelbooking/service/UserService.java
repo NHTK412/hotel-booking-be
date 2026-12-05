@@ -28,6 +28,7 @@ import com.example.hotelbooking.repository.AccommodationRepository;
 import com.example.hotelbooking.repository.AccommodationStaffRepository;
 import com.example.hotelbooking.repository.UserAuthProviderRepository;
 import com.example.hotelbooking.repository.UserRepository;
+import com.example.hotelbooking.security.AccommodationAccessValidator;
 import com.example.hotelbooking.security.SessionTokenManager;
 
 import jakarta.transaction.Transactional;
@@ -137,14 +138,10 @@ public class UserService {
                         if (createHostDTO.getHostRole() != AccommodationStaffRoleEnum.ROLE_RECEPTIONIST) {
                                 throw new AccessDeniedException("Chủ khách sạn chỉ có quyền cấp tài khoản Lễ tân (ROLE_RECEPTIONIST)");
                         }
-                        boolean isManager = currentUser.getAccommodationStaffs() != null && currentUser.getAccommodationStaffs().stream()
-                                        .anyMatch(staff -> !Boolean.TRUE.equals(staff.getIsDeleted())
-                                                        && staff.getAccommodation() != null
-                                                        && staff.getAccommodation().getAccommodationId().equals(createHostDTO.getAccommodationId())
-                                                        && staff.getRole() == AccommodationStaffRoleEnum.ROLE_MANAGER);
-                        if (!isManager) {
-                                throw new AccessDeniedException("Bạn không có quyền quản lý khách sạn này");
-                        }
+                        AccommodationAccessValidator.requireActiveManager(
+                                        currentAuthProvider,
+                                        createHostDTO.getAccommodationId(),
+                                        "Bạn không có quyền quản lý khách sạn này");
                 } else if (currentUser.getRole() != UserRoleEnum.ROLE_ADMIN) {
                         throw new AccessDeniedException("Bạn không có quyền thực hiện thao tác này");
                 }
@@ -207,14 +204,10 @@ public class UserService {
                 User currentUser = currentAuthProvider.getUser();
 
                 if (currentUser.getRole() == UserRoleEnum.ROLE_HOST) {
-                        boolean isManager = currentUser.getAccommodationStaffs() != null && currentUser.getAccommodationStaffs().stream()
-                                        .anyMatch(staff -> !Boolean.TRUE.equals(staff.getIsDeleted())
-                                                        && staff.getAccommodation() != null
-                                                        && staff.getAccommodation().getAccommodationId().equals(accommodationId)
-                                                        && staff.getRole() == AccommodationStaffRoleEnum.ROLE_MANAGER);
-                        if (!isManager) {
-                                throw new AccessDeniedException("Bạn không có quyền xem nhân sự của khách sạn này");
-                        }
+                        AccommodationAccessValidator.requireActiveManager(
+                                        currentAuthProvider,
+                                        accommodationId,
+                                        "Bạn không có quyền xem nhân sự của khách sạn này");
                 } else if (currentUser.getRole() != UserRoleEnum.ROLE_ADMIN) {
                         throw new AccessDeniedException("Bạn không có quyền thực hiện thao tác này");
                 }
@@ -245,14 +238,7 @@ public class UserService {
                                         .map(this::convertToStaffResponseDTO)
                                         .toList();
                 } else if (currentUser.getRole() == UserRoleEnum.ROLE_HOST) {
-                        List<Long> managedAccommodationIds = currentUser.getAccommodationStaffs() != null
-                                        ? currentUser.getAccommodationStaffs().stream()
-                                                        .filter(s -> !Boolean.TRUE.equals(s.getIsDeleted())
-                                                                        && s.getAccommodation() != null
-                                                                        && s.getRole() == AccommodationStaffRoleEnum.ROLE_MANAGER)
-                                                        .map(s -> s.getAccommodation().getAccommodationId())
-                                                        .toList()
-                                        : List.of();
+                        List<Long> managedAccommodationIds = AccommodationAccessValidator.getActiveManagerAccommodationIds(currentUser);
 
                         if (managedAccommodationIds.isEmpty()) {
                                 return List.of();
@@ -288,14 +274,7 @@ public class UserService {
                 if (currentUser.getRole() == UserRoleEnum.ROLE_ADMIN) {
                         staffList = accommodationStaffRepository.searchStaff(accommodationId, role, cleanKeyword, filterDeleted);
                 } else if (currentUser.getRole() == UserRoleEnum.ROLE_HOST) {
-                        List<Long> managedAccommodationIds = currentUser.getAccommodationStaffs() != null
-                                        ? currentUser.getAccommodationStaffs().stream()
-                                                        .filter(s -> !Boolean.TRUE.equals(s.getIsDeleted())
-                                                                        && s.getAccommodation() != null
-                                                                        && s.getRole() == AccommodationStaffRoleEnum.ROLE_MANAGER)
-                                                        .map(s -> s.getAccommodation().getAccommodationId())
-                                                        .toList()
-                                        : List.of();
+                        List<Long> managedAccommodationIds = AccommodationAccessValidator.getActiveManagerAccommodationIds(currentUser);
 
                         if (managedAccommodationIds.isEmpty()) {
                                 return List.of();
@@ -383,14 +362,7 @@ public class UserService {
 
                 if (currentUser.getRole() == UserRoleEnum.ROLE_HOST) {
                         Long accId = staff.getAccommodation() != null ? staff.getAccommodation().getAccommodationId() : null;
-                        boolean isManager = currentUser.getAccommodationStaffs() != null && currentUser.getAccommodationStaffs().stream()
-                                        .anyMatch(s -> !Boolean.TRUE.equals(s.getIsDeleted())
-                                                        && s.getAccommodation() != null
-                                                        && s.getAccommodation().getAccommodationId().equals(accId)
-                                                        && s.getRole() == AccommodationStaffRoleEnum.ROLE_MANAGER);
-                        if (!isManager) {
-                                throw new AccessDeniedException("Bạn không có quyền quản lý nhân sự tại cơ sở lưu trú này");
-                        }
+                        AccommodationAccessValidator.requireActiveManager(currentAuthProvider, accId);
                 } else if (currentUser.getRole() != UserRoleEnum.ROLE_ADMIN) {
                         throw new AccessDeniedException("Bạn không có quyền thực hiện thao tác này");
                 }
@@ -401,6 +373,9 @@ public class UserService {
 
                 staff.setIsDeleted(true);
                 accommodationStaffRepository.save(staff);
+                if (staff.getUser() != null && staff.getUser().getId() != null) {
+                        sessionTokenManager.revokeAllUserSessions(staff.getUser().getId());
+                }
         }
 
         @Transactional
@@ -414,14 +389,7 @@ public class UserService {
 
                 if (currentUser.getRole() == UserRoleEnum.ROLE_HOST) {
                         Long accId = staff.getAccommodation() != null ? staff.getAccommodation().getAccommodationId() : null;
-                        boolean isManager = currentUser.getAccommodationStaffs() != null && currentUser.getAccommodationStaffs().stream()
-                                        .anyMatch(s -> !Boolean.TRUE.equals(s.getIsDeleted())
-                                                        && s.getAccommodation() != null
-                                                        && s.getAccommodation().getAccommodationId().equals(accId)
-                                                        && s.getRole() == AccommodationStaffRoleEnum.ROLE_MANAGER);
-                        if (!isManager) {
-                                throw new AccessDeniedException("Bạn không có quyền quản lý nhân sự tại cơ sở lưu trú này");
-                        }
+                        AccommodationAccessValidator.requireActiveManager(currentAuthProvider, accId);
                 } else if (currentUser.getRole() != UserRoleEnum.ROLE_ADMIN) {
                         throw new AccessDeniedException("Bạn không có quyền thực hiện thao tác này");
                 }
@@ -445,20 +413,16 @@ public class UserService {
 
                 if (currentUser.getRole() == UserRoleEnum.ROLE_HOST) {
                         Long accId = staff.getAccommodation() != null ? staff.getAccommodation().getAccommodationId() : null;
-                        boolean isManager = currentUser.getAccommodationStaffs() != null && currentUser.getAccommodationStaffs().stream()
-                                        .anyMatch(s -> !Boolean.TRUE.equals(s.getIsDeleted())
-                                                        && s.getAccommodation() != null
-                                                        && s.getAccommodation().getAccommodationId().equals(accId)
-                                                        && s.getRole() == AccommodationStaffRoleEnum.ROLE_MANAGER);
-                        if (!isManager) {
-                                throw new AccessDeniedException("Bạn không có quyền quản lý nhân sự tại khách sạn này");
-                        }
+                        AccommodationAccessValidator.requireActiveManager(currentAuthProvider, accId);
                 } else if (currentUser.getRole() != UserRoleEnum.ROLE_ADMIN) {
                         throw new AccessDeniedException("Bạn không có quyền thực hiện thao tác này");
                 }
 
                 staff.setStatus(status);
                 accommodationStaffRepository.save(staff);
+                if (status == StatusEnum.INACTIVE && staff.getUser() != null && staff.getUser().getId() != null) {
+                        sessionTokenManager.revokeAllUserSessions(staff.getUser().getId());
+                }
         }
 
         @Transactional

@@ -42,9 +42,16 @@ public class UserController {
         this.userService = userService;
     }
 
-    @Operation(summary = "Xem thông tin người dùng theo ID (Admin / Công khai)", description = "Lấy thông tin hồ sơ cơ bản của người dùng bằng userId")
+    @Operation(summary = "Xem thông tin người dùng theo ID (Admin hoặc Chính chủ)", description = "Chỉ Admin hoặc chính chủ tài khoản mới có quyền xem thông tin hồ sơ theo userId")
+    @PreAuthorize("hasRole('ADMIN') or (principal != null and #userId == principal.userId)")
     @GetMapping("/{userId}")
-    public ResponseEntity<ApiResponse<UserResponseDTO>> getUserById(@PathVariable Long userId) {
+    public ResponseEntity<ApiResponse<UserResponseDTO>> getUserById(
+            @AuthenticationPrincipal CustomUserDetails customerUserDetails,
+            @PathVariable Long userId) {
+        if (customerUserDetails == null || (!com.example.hotelbooking.security.AccommodationAccessValidator.hasAdminAuthority(customerUserDetails)
+                && !userId.equals(customerUserDetails.getUserId()))) {
+            throw new com.example.hotelbooking.exception.AccessDeniedException("Bạn không có quyền xem thông tin người dùng khác.");
+        }
         UserResponseDTO userResponseDTO = userService.getUserById(userId);
         ApiResponse<UserResponseDTO> response = new ApiResponse<>(true, "Lấy thông tin người dùng thành công", userResponseDTO);
         return ResponseEntity.ok(response);

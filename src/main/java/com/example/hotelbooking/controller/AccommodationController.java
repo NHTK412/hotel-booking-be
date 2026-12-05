@@ -41,15 +41,22 @@ public class AccommodationController {
                 this.accommodationService = accommodationService;
         }
 
-        @Operation(summary = "Lấy danh sách khách sạn (Công khai / Admin)", description = "Truy xuất danh sách khách sạn có phân trang, lọc theo loại hình, địa điểm, đánh giá sao. Truyền includeDeleted=true để xem cả khách sạn đang bị khóa")
+        @Operation(summary = "Lấy danh sách khách sạn (Công khai / Admin)", description = "Truy xuất danh sách khách sạn có phân trang, lọc theo loại hình, địa điểm, đánh giá sao. Chỉ Admin mới được phép truyền includeDeleted=true.")
         @GetMapping
         public ResponseEntity<ApiResponse<List<AccommodationSummaryDTO>>> getAllAccommodations(
+                        @AuthenticationPrincipal CustomUserDetails userDetails,
                         @RequestParam(defaultValue = "0") Integer page,
                         @RequestParam(defaultValue = "10") Integer size,
                         @RequestParam(required = false) AccommodationTypeEnum type,
                         @RequestParam(required = false) Long locationId,
                         @RequestParam(required = false) Boolean sortBy,
                         @RequestParam(required = false, defaultValue = "false") Boolean includeDeleted) {
+
+                if (Boolean.TRUE.equals(includeDeleted)
+                                && !com.example.hotelbooking.security.AccommodationAccessValidator.hasAdminAuthority(userDetails)) {
+                        throw new com.example.hotelbooking.exception.AccessDeniedException(
+                                        "Chỉ Quản trị viên (Admin) mới có quyền xem cơ sở lưu trú đã khóa hoặc xóa mềm.");
+                }
 
                 List<AccommodationSummaryDTO> accommodationSummaryDTOs = accommodationService
                                 .getAllAccommodation(PageRequest.of(page, size), type, locationId, sortBy, includeDeleted);
@@ -127,8 +134,8 @@ public class AccommodationController {
                 return ResponseEntity.ok(response);
         }
 
-        @Operation(summary = "Cập nhật thông tin khách sạn (Chỉ dành cho Host)", description = "Chỉnh sửa tên, mô tả, địa chỉ, hình ảnh và tiện ích của khách sạn do Host quản lý")
-        @PreAuthorize("hasRole('HOST')")
+        @Operation(summary = "Cập nhật thông tin khách sạn (Admin & Quản lý khách sạn)", description = "Chỉnh sửa tên, mô tả, địa chỉ, hình ảnh và tiện ích của khách sạn do ROLE_MANAGER hoặc ROLE_ADMIN quản lý")
+        @PreAuthorize("hasAnyRole('ADMIN', 'HOST')")
         @PutMapping("/{accommodationId}")
         public ResponseEntity<ApiResponse<AccommodationDetailDTO>> updateAccommodation(
                         @AuthenticationPrincipal CustomUserDetails userDetails,

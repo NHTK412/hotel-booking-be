@@ -9,10 +9,12 @@ import com.example.hotelbooking.model.Device;
 
 @Repository
 public interface DeviceRepository extends JpaRepository<Device, Long> {
-    
-    // Define repository methods here
 
     Optional<Device> findByDeviceType(String deviceType);
 
+    Optional<Device> findFirstByUser_IdAndDeviceType(Long userId, String deviceType);
 
+    boolean existsByDeviceType(String deviceType);
+
+    void deleteByUser_IdAndDeviceType(Long userId, String deviceType);
 }

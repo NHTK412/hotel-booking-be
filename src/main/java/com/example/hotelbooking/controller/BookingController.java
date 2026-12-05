@@ -41,6 +41,7 @@ public class BookingController {
         }
 
         @Operation(summary = "Tạo đơn đặt phòng mới (Khách hàng)", description = "Khách hàng tạo đơn đặt phòng theo ngày Check-in/Check-out và thông tin liên hệ")
+        @PreAuthorize("hasRole('CUSTOMER')")
         @PostMapping
         public ResponseEntity<ApiResponse<BookingDetailDTO>> createBooking(
                         @AuthenticationPrincipal CustomUserDetails customerUserDetails,
@@ -55,8 +56,8 @@ public class BookingController {
                 return ResponseEntity.ok(response);
         }
 
-        @Operation(summary = "Xem chi tiết đơn đặt phòng theo ID (Host & Khách hàng)", description = "Lấy thông tin chi tiết đơn đặt phòng bao gồm khách hàng, phòng đã đặt, giá tiền và trạng thái")
-        @PreAuthorize("hasRole('HOST') or hasRole('CUSTOMER')")
+        @Operation(summary = "Xem chi tiết đơn đặt phòng theo ID (Admin, Host & Khách hàng)", description = "Lấy thông tin chi tiết đơn đặt phòng bao gồm khách hàng, phòng đã đặt, giá tiền và trạng thái")
+        @PreAuthorize("hasAnyRole('ADMIN', 'HOST', 'CUSTOMER')")
         @GetMapping("/{bookingId}")
         public ResponseEntity<ApiResponse<BookingDetailDTO>> getBookingById(
                         @AuthenticationPrincipal CustomUserDetails customerUserDetails,
@@ -72,7 +73,7 @@ public class BookingController {
         }
 
         @Operation(summary = "Lấy danh sách đơn đặt theo Khách sạn (Chủ khách sạn - Host)", description = "Truy xuất danh sách tất cả các đơn đặt phòng của một khách sạn có phân trang")
-        @PreAuthorize("hasRole('HOST')")
+        @PreAuthorize("hasAnyRole('ADMIN', 'HOST')")
         @GetMapping("/accommodation/{accommodationId}")
         public ResponseEntity<ApiResponse<List<BookingSummaryDTO>>> getBookingByAccommodationId(
                         @AuthenticationPrincipal CustomUserDetails customerUserDetails,
@@ -92,7 +93,7 @@ public class BookingController {
         }
 
         @Operation(summary = "Cập nhật trạng thái đơn đặt phòng (Host)", description = "Host cập nhật trạng thái đơn (Ví dụ: CHECKED_IN, CHECKED_OUT, CANCELED)")
-        @PreAuthorize("hasRole('HOST')")
+        @PreAuthorize("hasAnyRole('ADMIN', 'HOST')")
         @PatchMapping("/{bookingId}/status")
         public ResponseEntity<ApiResponse<BookingDetailDTO>> updateBookingStatus(
                         @AuthenticationPrincipal CustomUserDetails customerUserDetails,
@@ -132,6 +133,7 @@ public class BookingController {
         }
 
         @Operation(summary = "Hủy đơn đặt phòng (Khách hàng)", description = "Khách hàng thực hiện hủy phòng cho đơn đặt đang chờ hoặc đã thanh toán")
+        @PreAuthorize("hasRole('CUSTOMER')")
         @PatchMapping("/{bookingId}/cancel")
         public ResponseEntity<ApiResponse<BookingDetailDTO>> cancelBooking(
                         @AuthenticationPrincipal CustomUserDetails customerUserDetails,
@@ -147,7 +149,7 @@ public class BookingController {
         }
 
         @Operation(summary = "Lấy danh sách đơn đặt phòng của Host (Chọn cơ sở hoặc tất cả)", description = "Lấy danh sách đơn đặt phòng thuộc cơ sở được chọn hoặc tất cả cơ sở do Host quản lý, hỗ trợ lọc theo trạng thái")
-        @PreAuthorize("hasRole('HOST')")
+        @PreAuthorize("hasAnyRole('ADMIN', 'HOST')")
         @GetMapping("/host")
         public ResponseEntity<ApiResponse<List<BookingSummaryDTO>>> getBookingsForHost(
                         @AuthenticationPrincipal CustomUserDetails customerUserDetails,
@@ -168,7 +170,7 @@ public class BookingController {
         }
 
         @Operation(summary = "Lọc danh sách đơn đặt theo trạng thái (Host)", description = "Lọc các đơn đặt phòng theo trạng thái cụ thể")
-        @PreAuthorize("hasRole('HOST')")
+        @PreAuthorize("hasAnyRole('ADMIN', 'HOST')")
         @GetMapping("/host/accommodation/{accommodationId}")
         public ResponseEntity<ApiResponse<List<BookingSummaryDTO>>> getBookingsForHostByAccommodation(
                         @AuthenticationPrincipal CustomUserDetails customerUserDetails,
@@ -189,7 +191,7 @@ public class BookingController {
         }
 
         @Operation(summary = "Số lượng khách đang lưu trú hôm nay (Host)", description = "Đếm tổng số lượt khách hiện đang ở tại khách sạn trong ngày hôm nay")
-        @PreAuthorize("hasRole('HOST')")
+        @PreAuthorize("hasAnyRole('ADMIN', 'HOST')")
         @GetMapping("/host/{accommodationId}/today-guests")
         public ResponseEntity<ApiResponse<Long>> getTodayGuests(
                         @AuthenticationPrincipal CustomUserDetails customerUserDetails,
@@ -206,7 +208,7 @@ public class BookingController {
         }
 
         @Operation(summary = "Số lượt Check-in hôm nay (Host)", description = "Đếm số đơn đặt có lịch nhận phòng trong ngày hôm nay")
-        @PreAuthorize("hasRole('HOST')")
+        @PreAuthorize("hasAnyRole('ADMIN', 'HOST')")
         @GetMapping("/host/{accommodationId}/today-checkins")
         public ResponseEntity<ApiResponse<Long>> getTodayCheckIns(
                         @AuthenticationPrincipal CustomUserDetails customerUserDetails,
@@ -223,7 +225,7 @@ public class BookingController {
         }
 
         @Operation(summary = "Doanh thu trong ngày hôm nay (Host)", description = "Tính tổng số tiền thu được từ các đơn đặt phòng trong ngày hôm nay")
-        @PreAuthorize("hasRole('HOST')")
+        @PreAuthorize("hasAnyRole('ADMIN', 'HOST')")
         @GetMapping("/host/{accommodationId}/today-revenue")
         public ResponseEntity<ApiResponse<Double>> getTodayRevenue(
                         @AuthenticationPrincipal CustomUserDetails customerUserDetails,
@@ -240,7 +242,7 @@ public class BookingController {
         }
 
         @Operation(summary = "Doanh thu trong tháng hiện tại (Host)", description = "Tính tổng doanh thu thu được trong tháng hiện tại")
-        @PreAuthorize("hasRole('HOST')")
+        @PreAuthorize("hasAnyRole('ADMIN', 'HOST')")
         @GetMapping("/host/{accommodationId}/month-revenue")
         public ResponseEntity<ApiResponse<Double>> getMonthRevenue(
                         @AuthenticationPrincipal CustomUserDetails customerUserDetails,
@@ -257,7 +259,7 @@ public class BookingController {
         }
 
         @Operation(summary = "Doanh thu trong khoảng thời gian tùy chọn (Host)", description = "Tính tổng doanh thu giữa ngày bắt đầu và ngày kết thúc")
-        @PreAuthorize("hasRole('HOST')")
+        @PreAuthorize("hasAnyRole('ADMIN', 'HOST')")
         @GetMapping("/host/{accommodationId}/revenue")
         public ResponseEntity<ApiResponse<Double>> getRevenueInDateRange(
                         @AuthenticationPrincipal CustomUserDetails customerUserDetails,
@@ -277,7 +279,7 @@ public class BookingController {
         }
 
         @Operation(summary = "Biểu đồ doanh thu 12 tháng trong năm (Host)", description = "Thống kê doanh thu chi tiết từng tháng (Tháng 1 -> Tháng 12) của năm được chọn")
-        @PreAuthorize("hasRole('HOST')")
+        @PreAuthorize("hasAnyRole('ADMIN', 'HOST')")
         @GetMapping("/host/{accommodationId}/monthly-revenue")
         public ResponseEntity<ApiResponse<List<Map<String, Double>>>> getMonthlyRevenue(
                         @AuthenticationPrincipal CustomUserDetails customerUserDetails,
@@ -296,7 +298,7 @@ public class BookingController {
         }
 
         @Operation(summary = "Thống kê so sánh doanh thu các năm (Host)", description = "Thống kê doanh thu phân chia theo từng năm")
-        @PreAuthorize("hasRole('HOST')")
+        @PreAuthorize("hasAnyRole('ADMIN', 'HOST')")
         @GetMapping("/host/{accommodationId}/yearly-revenue")
         public ResponseEntity<ApiResponse<List<Map<String, Double>>>> getYearlyRevenue(
                         @AuthenticationPrincipal CustomUserDetails customerUserDetails,
@@ -314,7 +316,7 @@ public class BookingController {
         }
 
         @Operation(summary = "Báo cáo tổng quan chỉ số kinh doanh (Host)", description = "Thống kê số đơn hoàn thành, số đơn hủy, tổng doanh thu và giá trị trung bình mỗi đơn")
-        @PreAuthorize("hasRole('HOST')")
+        @PreAuthorize("hasAnyRole('ADMIN', 'HOST')")
         @GetMapping("/host/{accommodationId}/statistics")
         public ResponseEntity<ApiResponse<Map<String, Object>>> getBookingStatistics(
                         @AuthenticationPrincipal CustomUserDetails customerUserDetails,
@@ -334,7 +336,7 @@ public class BookingController {
         }
 
         @Operation(summary = "Phân tích doanh thu theo từng loại phòng (Host)", description = "Báo cáo đóng góp doanh thu và số lượng đơn đặt của từng loại phòng")
-        @PreAuthorize("hasRole('HOST')")
+        @PreAuthorize("hasAnyRole('ADMIN', 'HOST')")
         @GetMapping("/host/{accommodationId}/revenue-by-room-type")
         public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getRevenueByRoomType(
                         @AuthenticationPrincipal CustomUserDetails customerUserDetails,
@@ -354,7 +356,7 @@ public class BookingController {
         }
 
         @Operation(summary = "Báo cáo tổng doanh thu (Host)", description = "Lấy tổng doanh thu trong khoảng thời gian")
-        @PreAuthorize("hasRole('HOST')")
+        @PreAuthorize("hasAnyRole('ADMIN', 'HOST')")
         @GetMapping("/host/{accommodationId}/report/total-revenue")
         public ResponseEntity<ApiResponse<Double>> getTotalRevenueInDateRange(
                         @AuthenticationPrincipal CustomUserDetails customerUserDetails,
@@ -374,7 +376,7 @@ public class BookingController {
         }
 
         @Operation(summary = "Báo cáo tổng số lượng đơn đặt (Host)", description = "Lấy tổng số lượng đơn đặt trong khoảng thời gian")
-        @PreAuthorize("hasRole('HOST')")
+        @PreAuthorize("hasAnyRole('ADMIN', 'HOST')")
         @GetMapping("/host/{accommodationId}/report/total-bookings")
         public ResponseEntity<ApiResponse<Long>> getTotalBookingsInDateRange(
                         @AuthenticationPrincipal CustomUserDetails customerUserDetails,
@@ -394,7 +396,7 @@ public class BookingController {
         }
 
         @Operation(summary = "Báo cáo tổng số đơn đặt đã hủy (Host)", description = "Lấy tổng số đơn đặt phòng bị hủy trong khoảng thời gian")
-        @PreAuthorize("hasRole('HOST')")
+        @PreAuthorize("hasAnyRole('ADMIN', 'HOST')")
         @GetMapping("/host/{accommodationId}/report/total-canceled")
         public ResponseEntity<ApiResponse<Long>> getTotalCanceledBookingsInDateRange(
                         @AuthenticationPrincipal CustomUserDetails customerUserDetails,
@@ -414,7 +416,7 @@ public class BookingController {
         }
 
         @Operation(summary = "Báo cáo tổng số đêm lưu trú (Host)", description = "Tính tổng số đêm khách ở tại khách sạn trong khoảng thời gian")
-        @PreAuthorize("hasRole('HOST')")
+        @PreAuthorize("hasAnyRole('ADMIN', 'HOST')")
         @GetMapping("/host/{accommodationId}/report/total-nights")
         public ResponseEntity<ApiResponse<Long>> getTotalNightsInDateRange(
                         @AuthenticationPrincipal CustomUserDetails customerUserDetails,
@@ -434,7 +436,7 @@ public class BookingController {
         }
 
         @Operation(summary = "Báo cáo tổng đơn đặt theo tháng trong năm (Host)", description = "Thống kê số lượng đơn hoàn tất theo từng tháng của năm được chọn")
-        @PreAuthorize("hasRole('HOST')")
+        @PreAuthorize("hasAnyRole('ADMIN', 'HOST')")
         @GetMapping("/host/{accommodationId}/monthly-report")
         public ResponseEntity<ApiResponse<List<BookingReportMonthDTO>>> getMonthlyBookingReport(
                         @AuthenticationPrincipal CustomUserDetails customerUserDetails,

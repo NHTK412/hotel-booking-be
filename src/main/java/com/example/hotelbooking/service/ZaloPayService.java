@@ -26,6 +26,7 @@ import com.example.hotelbooking.dto.zalopay.ZaloPayResponseDTO;
 import com.example.hotelbooking.enums.BookingStatusEnum;
 import com.example.hotelbooking.enums.PaymentStatusEnum;
 import com.example.hotelbooking.enums.ProviderEnum;
+import com.example.hotelbooking.exception.AccessDeniedException;
 import com.example.hotelbooking.exception.ConflictException;
 import com.example.hotelbooking.exception.NotFoundException;
 import com.example.hotelbooking.model.Booking;
@@ -57,15 +58,23 @@ public class ZaloPayService {
     }
 
     @Transactional
-    public ZaloPayResponseDTO createOrder(String userId, CreateOrderRequest req) throws Exception {
+    public ZaloPayResponseDTO createOrder(Long currentUserId, String appUser, CreateOrderRequest req) throws Exception {
 
-        System.err.println("BOOKING ID: " + req.getBookingId());
-
-        Booking b = bookingRepository.findById((req.getBookingId()))
+        Booking b = bookingRepository.findById(req.getBookingId())
                 .orElseThrow(() -> new NotFoundException("Booking not found"));
+
+        if (b.getUser() == null || currentUserId == null || !b.getUser().getId().equals(currentUserId)) {
+            throw new AccessDeniedException("Bạn không có quyền tạo giao dịch thanh toán cho đơn đặt phòng của người khác.");
+        }
 
         if (b.getStatus() != BookingStatusEnum.WAITING_FOR_PAYMENT) {
             throw new ConflictException("Only bookings with status WAITING_FOR_PAYMENT can be paid via ZaloPay");
+        }
+
+        if (b.getExpiredAt() != null && java.time.LocalDateTime.now().isAfter(b.getExpiredAt())) {
+            b.setStatus(BookingStatusEnum.CANCELED);
+            bookingRepository.save(b);
+            throw new ConflictException("Đơn đặt phòng đã hết thời gian giữ chỗ thanh toán.");
         }
 
         String appTransId = getAppTransId(req.getBookingId());
@@ -81,7 +90,7 @@ public class ZaloPayService {
         Map<String, Object> order = new HashMap<>();
         order.put("app_id", zaloPayProperties.getAppId());
         order.put("app_trans_id", appTransId);
-        order.put("app_user", userId);
+        order.put("app_user", appUser);
         order.put("amount", b.getFinalPrice().longValue());
         order.put("app_time", System.currentTimeMillis());
         order.put("bank_code", "zalopayapp");
@@ -107,8 +116,6 @@ public class ZaloPayService {
                 data);
 
         order.put("mac", mac);
-
-        System.err.println("MAC: " + mac);
 
         CloseableHttpClient client = HttpClients.createDefault();
         HttpPost post = new HttpPost(zaloPayProperties.getEndpoint());
