@@ -42,6 +42,7 @@ import com.example.hotelbooking.repository.AccommodationRepository;
 import com.example.hotelbooking.repository.AccommodationStaffRepository;
 import com.example.hotelbooking.repository.UserAuthProviderRepository;
 import com.example.hotelbooking.repository.UserRepository;
+import com.example.hotelbooking.security.SessionTokenManager;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("Unit Tests for Staff & Host Registration RBAC (UserService)")
@@ -64,6 +65,9 @@ class UserServiceStaffRegistrationTest {
 
     @Mock
     private PasswordEncoder passwordEncoder;
+
+    @Mock
+    private SessionTokenManager sessionTokenManager;
 
     @InjectMocks
     private UserService userService;

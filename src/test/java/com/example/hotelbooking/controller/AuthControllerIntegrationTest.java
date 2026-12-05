@@ -77,7 +77,7 @@ class AuthControllerIntegrationTest {
                     .refreshToken("mock-refresh-token")
                     .build();
 
-            when(authService.login(any(AuthLoginDTO.class))).thenReturn(authResponse);
+            when(authService.login(any(AuthLoginDTO.class), any())).thenReturn(authResponse);
 
             mockMvc.perform(post("/auth/login")
                     .contentType(MediaType.APPLICATION_JSON)
@@ -109,7 +109,7 @@ class AuthControllerIntegrationTest {
         void testLogin_InvalidCredentials_Returns401() throws Exception {
             AuthLoginDTO loginDTO = new AuthLoginDTO("user@example.com", "wrongpassword");
 
-            when(authService.login(any(AuthLoginDTO.class)))
+            when(authService.login(any(AuthLoginDTO.class), any()))
                     .thenThrow(new InvalidCredentialsException("Invalid email or password"));
 
             mockMvc.perform(post("/auth/login")
@@ -142,7 +142,7 @@ class AuthControllerIntegrationTest {
                     .refreshToken("mock-refresh-token")
                     .build();
 
-            when(authService.register(any(AuthRegisterDTO.class))).thenReturn(authResponse);
+            when(authService.register(any(AuthRegisterDTO.class), any())).thenReturn(authResponse);
 
             mockMvc.perform(post("/auth/register")
                     .contentType(MediaType.APPLICATION_JSON)
@@ -186,7 +186,7 @@ class AuthControllerIntegrationTest {
                     .refreshToken("new-refresh-token")
                     .build();
 
-            when(authService.refreshToken(any(RefreshTokenRequestDTO.class))).thenReturn(authResponse);
+            when(authService.refreshTokenByValue("valid-refresh-token")).thenReturn(authResponse);
 
             mockMvc.perform(post("/auth/refresh-token")
                     .contentType(MediaType.APPLICATION_JSON)
@@ -198,7 +198,7 @@ class AuthControllerIntegrationTest {
         }
 
         @Test
-        @DisplayName("400 Bad Request: RefreshToken bị trống trả về mã 400")
+        @DisplayName("400 Bad Request: RefreshToken bị trống ở cả Body và Cookie trả về mã 400")
         void testRefreshToken_BlankToken_Returns400() throws Exception {
             RefreshTokenRequestDTO requestDTO = new RefreshTokenRequestDTO("");
 
@@ -207,7 +207,31 @@ class AuthControllerIntegrationTest {
                     .content(objectMapper.writeValueAsString(requestDTO)))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.success").value(false))
-                    .andExpect(jsonPath("$.data.refreshToken").exists());
+                    .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+        }
+
+        @Test
+        @DisplayName("200 OK: Web Client (X-Client-Platform: WEB) nhận Refresh Token qua HttpOnly Cookie và ẩn khỏi JSON body")
+        void testRefreshToken_WebClient_UsesHttpOnlyCookie() throws Exception {
+            AuthResponseDTO authResponse = AuthResponseDTO.builder()
+                    .userId(1L)
+                    .accessToken("new-web-access-token")
+                    .refreshToken("rotated-cookie-rt")
+                    .role(UserRoleEnum.ROLE_HOST)
+                    .build();
+
+            when(authService.refreshTokenByValue("cookie-rt-123")).thenReturn(authResponse);
+
+            mockMvc.perform(post("/auth/refresh-token")
+                    .header("X-Client-Platform", "WEB")
+                    .cookie(new jakarta.servlet.http.Cookie("hb_refresh_token", "cookie-rt-123"))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{}"))
+                    .andExpect(status().isOk())
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                            .string("Set-Cookie", org.hamcrest.Matchers.containsString("HttpOnly")))
+                    .andExpect(jsonPath("$.data.accessToken").value("new-web-access-token"))
+                    .andExpect(jsonPath("$.data.refreshToken").doesNotExist());
         }
     }
 
@@ -220,7 +244,7 @@ class AuthControllerIntegrationTest {
         void testLogout_Success_Returns200() throws Exception {
             RefreshTokenRequestDTO requestDTO = new RefreshTokenRequestDTO("logout-token");
 
-            when(authService.logout(any())).thenReturn(true);
+            when(authService.logout(any(), any())).thenReturn(true);
 
             mockMvc.perform(post("/auth/logout")
                     .contentType(MediaType.APPLICATION_JSON)

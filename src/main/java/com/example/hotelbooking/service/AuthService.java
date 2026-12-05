@@ -31,6 +31,8 @@ import com.example.hotelbooking.repository.UserRepository;
 import com.example.hotelbooking.security.AuthRateLimiter;
 import com.example.hotelbooking.security.FirebaseTokenVerifier;
 import com.example.hotelbooking.security.FirebaseTokenVerifier.VerifiedOAuthIdentity;
+import com.example.hotelbooking.security.SessionTokenManager;
+import com.example.hotelbooking.security.SessionTokenManager.RotatedSession;
 import com.example.hotelbooking.security.jwt.JwtUtil;
 
 import jakarta.transaction.Transactional;
@@ -38,19 +40,20 @@ import jakarta.transaction.Transactional;
 @Service
 public class AuthService {
 
+    private static final int OTP_MAX_VERIFY_ATTEMPTS = 5;
+    private static final long OTP_TTL_MINUTES = 5L;
+    private static final long RESET_TOKEN_TTL_MINUTES = 5L;
+
     private final UserRepository userRepository;
     private final UserAuthProviderRepository userAuthProviderRepository;
     private final JwtUtil jwtUtil;
     private final PasswordEncoder passwordEncoder;
     private final SecureRandom secureRandom = new SecureRandom();
-    private static final int OTP_MAX_VERIFY_ATTEMPTS = 5;
-    private static final long OTP_TTL_MINUTES = 5L;
-    private static final long RESET_TOKEN_TTL_MINUTES = 5L;
-
     private final RedisTemplate<String, String> redisTemplate;
     private final MailService mailService;
     private final FirebaseTokenVerifier firebaseTokenVerifier;
     private final AuthRateLimiter authRateLimiter;
+    private final SessionTokenManager sessionTokenManager;
 
     public AuthService(
             UserRepository userRepository,
@@ -60,7 +63,8 @@ public class AuthService {
             RedisTemplate<String, String> redisTemplate,
             MailService mailService,
             FirebaseTokenVerifier firebaseTokenVerifier,
-            AuthRateLimiter authRateLimiter) {
+            AuthRateLimiter authRateLimiter,
+            SessionTokenManager sessionTokenManager) {
         this.userRepository = userRepository;
         this.userAuthProviderRepository = userAuthProviderRepository;
         this.jwtUtil = jwtUtil;
@@ -69,10 +73,16 @@ public class AuthService {
         this.mailService = mailService;
         this.firebaseTokenVerifier = firebaseTokenVerifier;
         this.authRateLimiter = authRateLimiter;
+        this.sessionTokenManager = sessionTokenManager;
     }
 
     @Transactional
     public AuthResponseDTO login(AuthLoginDTO loginDTO) {
+        return login(loginDTO, "default");
+    }
+
+    @Transactional
+    public AuthResponseDTO login(AuthLoginDTO loginDTO, String deviceId) {
         String normalizedEmail = loginDTO.getEmail().trim();
         authRateLimiter.ensureLoginNotLocked(normalizedEmail);
 
@@ -84,14 +94,7 @@ public class AuthService {
                 });
 
         User user = userAuthProvider.getUser();
-
-        if (Boolean.TRUE.equals(user.getIsDeleted())) {
-            throw new InvalidCredentialsException("Tài khoản đã bị xóa hoặc không tồn tại");
-        }
-
-        if (user.getIsActive() == null || !user.getIsActive() || user.getStatus() == StatusEnum.INACTIVE) {
-            throw new InvalidCredentialsException("User account is inactive");
-        }
+        ensureAccountActive(user);
 
         if (!passwordEncoder.matches(loginDTO.getPassword(), userAuthProvider.getPassword())) {
             authRateLimiter.recordFailedLogin(normalizedEmail);
@@ -99,18 +102,22 @@ public class AuthService {
         }
 
         authRateLimiter.clearFailedLogins(normalizedEmail);
-        return buildAuthResponse(user, userAuthProvider.getProviderUserId());
+        return buildAuthResponse(user, userAuthProvider.getProviderUserId(), deviceId);
     }
 
     @Transactional
     public AuthResponseDTO oauthLogin(OauthLoginDTO oauthLoginDTO) {
+        return oauthLogin(oauthLoginDTO, null);
+    }
+
+    @Transactional
+    public AuthResponseDTO oauthLogin(OauthLoginDTO oauthLoginDTO, String headerDeviceId) {
         if (oauthLoginDTO == null
                 || oauthLoginDTO.getProvider() == null
                 || oauthLoginDTO.getProvider() == AuthProviderTypeEnum.LOCAL) {
             throw new InvalidCredentialsException("Invalid OAuth provider");
         }
 
-        // Bắt buộc xác thực chữ ký mật mã & kiểm tra thu hồi qua Firebase Admin SDK (tuyệt đối không fallback decode Base64)
         VerifiedOAuthIdentity verified = firebaseTokenVerifier.verifyIdToken(oauthLoginDTO.getIdToken());
         String uid = verified.uid();
         String email = verified.email();
@@ -165,19 +172,20 @@ public class AuthService {
             }
         }
 
-        if (Boolean.TRUE.equals(user.getIsDeleted())) {
-            throw new InvalidCredentialsException("Tài khoản đã bị xóa hoặc không tồn tại");
-        }
-
-        if (user.getIsActive() == null || !user.getIsActive() || user.getStatus() == StatusEnum.INACTIVE) {
-            throw new InvalidCredentialsException("User account is inactive");
-        }
-
-        return buildAuthResponse(user, userAuthProvider.getProviderUserId());
+        ensureAccountActive(user);
+        String effectiveDeviceId = (oauthLoginDTO.getDeviceId() != null && !oauthLoginDTO.getDeviceId().isBlank())
+                ? oauthLoginDTO.getDeviceId()
+                : headerDeviceId;
+        return buildAuthResponse(user, userAuthProvider.getProviderUserId(), effectiveDeviceId);
     }
 
     @Transactional
     public AuthResponseDTO register(AuthRegisterDTO registerDTO) {
+        return register(registerDTO, "default");
+    }
+
+    @Transactional
+    public AuthResponseDTO register(AuthRegisterDTO registerDTO, String deviceId) {
         if (userRepository.findByEmail(registerDTO.getEmail()).isPresent()) {
             throw new ConflictException("Email is already in use");
         }
@@ -196,13 +204,12 @@ public class AuthService {
         UserAuthProvider userAuthProvider = new UserAuthProvider();
         userAuthProvider.setType(AuthProviderTypeEnum.LOCAL);
         userAuthProvider.setProviderUserId(registerDTO.getEmail());
-
         userAuthProvider.setPassword(passwordEncoder.encode(registerDTO.getPassword()));
         userAuthProvider.setUser(newUser);
 
         userAuthProviderRepository.save(userAuthProvider);
 
-        return buildAuthResponse(newUser, newUser.getEmail());
+        return buildAuthResponse(newUser, newUser.getEmail(), deviceId);
     }
 
     @Transactional
@@ -292,82 +299,73 @@ public class AuthService {
         if (requestDTO == null || requestDTO.getRefreshToken() == null || requestDTO.getRefreshToken().isBlank()) {
             throw new InvalidCredentialsException("Refresh token is required");
         }
+        return refreshTokenByValue(requestDTO.getRefreshToken());
+    }
 
-        String incomingRefreshToken = requestDTO.getRefreshToken().trim();
-        String userIdStr = redisTemplate.opsForValue().get("RT::" + incomingRefreshToken);
-
-        if (userIdStr == null || userIdStr.isBlank()) {
-            throw new InvalidCredentialsException("Invalid or expired refresh token");
+    @Transactional
+    public AuthResponseDTO refreshTokenByValue(String rawRefreshToken) {
+        if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
+            throw new InvalidCredentialsException("Refresh token is required");
         }
 
-        Long userId;
-        try {
-            userId = Long.valueOf(userIdStr);
-        } catch (NumberFormatException e) {
-            redisTemplate.delete("RT::" + incomingRefreshToken);
-            throw new InvalidCredentialsException("Invalid refresh token payload");
-        }
+        RotatedSession rotated = sessionTokenManager.rotateRefreshToken(rawRefreshToken);
+        Long userId = rotated.userId();
 
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new InvalidCredentialsException("User account not found"));
 
-        if (user.getIsActive() == null || !user.getIsActive()) {
-            redisTemplate.delete("RT::" + incomingRefreshToken);
-            redisTemplate.delete("RT_USER::" + userId);
+        if (Boolean.TRUE.equals(user.getIsDeleted())
+                || user.getIsActive() == null
+                || !user.getIsActive()
+                || user.getStatus() == StatusEnum.INACTIVE) {
+            sessionTokenManager.revokeAllUserSessions(userId);
             throw new InvalidCredentialsException("User account is inactive");
         }
 
-        // Token Rotation: Thu hồi Refresh Token cũ đã sử dụng
-        redisTemplate.delete("RT::" + incomingRefreshToken);
-
-        // Lấy providerUserId của user (mặc định ưu tiên provider đầu tiên hoặc email)
         String providerUserId = userAuthProviderRepository.findByUser_Id(userId).stream()
                 .findFirst()
                 .map(UserAuthProvider::getProviderUserId)
                 .orElse(user.getEmail());
 
-        // Cấp cặp token mới và lưu vào Redis
-        return buildAuthResponse(user, providerUserId);
-    }
-
-    @Transactional
-    public Boolean logout(RefreshTokenRequestDTO requestDTO) {
-        if (requestDTO != null && requestDTO.getRefreshToken() != null && !requestDTO.getRefreshToken().isBlank()) {
-            String incomingRefreshToken = requestDTO.getRefreshToken().trim();
-            String userIdStr = redisTemplate.opsForValue().get("RT::" + incomingRefreshToken);
-            redisTemplate.delete("RT::" + incomingRefreshToken);
-            if (userIdStr != null && !userIdStr.isBlank()) {
-                redisTemplate.delete("RT_USER::" + userIdStr);
-            }
-        }
-        return true;
-    }
-
-    private AuthResponseDTO buildAuthResponse(User user, String providerUserId) {
-        String accessToken = jwtUtil.generateToken(providerUserId, user.getRole());
-
-        byte[] refreshTokenBytes = new byte[50];
-        secureRandom.nextBytes(refreshTokenBytes);
-        String refreshToken = new String(Hex.encode(refreshTokenBytes));
-
-        // Token Rotation: Xóa Refresh Token cũ của user trong Redis nếu có
-        String oldRefreshToken = redisTemplate.opsForValue().get("RT_USER::" + user.getId());
-        if (oldRefreshToken != null) {
-            redisTemplate.delete("RT::" + oldRefreshToken);
-        }
-
-        // Lưu Refresh Token mới vào Redis với TTL 7 ngày
-        redisTemplate.opsForValue().set("RT::" + refreshToken, String.valueOf(user.getId()), 7, TimeUnit.DAYS);
-        redisTemplate.opsForValue().set("RT_USER::" + user.getId(), refreshToken, 7, TimeUnit.DAYS);
+        String accessToken = jwtUtil.generateToken(providerUserId, user.getRole(), user.getId(), rotated.deviceId());
 
         return AuthResponseDTO.builder()
                 .email(user.getEmail())
                 .role(user.getRole())
                 .accessToken(accessToken)
-                .refreshToken(refreshToken)
+                .refreshToken(rotated.newRefreshToken())
                 .expiresIn(jwtUtil.getExpirationMs())
                 .userId(user.getId())
                 .build();
+    }
+
+    @Transactional
+    public Boolean logout(RefreshTokenRequestDTO requestDTO) {
+        return logout(requestDTO != null ? requestDTO.getRefreshToken() : null, null);
+    }
+
+    @Transactional
+    public Boolean logout(String rawRefreshToken, String bearerAccessToken) {
+        if (rawRefreshToken != null && !rawRefreshToken.isBlank()) {
+            sessionTokenManager.revokeByRefreshToken(rawRefreshToken);
+        }
+        if (bearerAccessToken != null && !bearerAccessToken.isBlank() && jwtUtil.isTokenValid(bearerAccessToken)) {
+            String jti = jwtUtil.getJti(bearerAccessToken);
+            long remainingMs = jwtUtil.getRemainingValidityMs(bearerAccessToken);
+            sessionTokenManager.blacklistAccessToken(jti, remainingMs);
+        }
+        return true;
+    }
+
+    @Transactional
+    public Boolean logoutAllDevices(Long userId, String bearerAccessToken) {
+        sessionTokenManager.revokeAllUserSessions(userId);
+        if (bearerAccessToken != null && !bearerAccessToken.isBlank() && jwtUtil.isTokenValid(bearerAccessToken)) {
+            sessionTokenManager.blacklistAccessToken(
+                    jwtUtil.getJti(bearerAccessToken),
+                    jwtUtil.getRemainingValidityMs(bearerAccessToken));
+        }
+        return true;
     }
 
     @Transactional
@@ -381,7 +379,6 @@ public class AuthService {
             throw new InvalidCredentialsException("Phiên đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.");
         }
 
-        // Single-use: xóa ngay resetToken sau khi đọc
         redisTemplate.delete(resetKey);
 
         UserAuthProvider userAuthProvider = userAuthProviderRepository
@@ -394,21 +391,24 @@ public class AuthService {
         userAuthProvider.setPassword(passwordEncoder.encode(requestDTO.getNewPassword()));
         userAuthProviderRepository.save(userAuthProvider);
 
-        // Thu hồi toàn bộ phiên đăng nhập cũ của tài khoản sau khi đổi mật khẩu
-        revokeAllUserRefreshTokens(user.getId());
+        sessionTokenManager.revokeAllUserSessions(user.getId());
         authRateLimiter.clearFailedLogins(email);
         return true;
     }
 
-    public void revokeAllUserRefreshTokens(Long userId) {
-        if (userId == null) {
-            return;
-        }
-        String existingToken = redisTemplate.opsForValue().get("RT_USER::" + userId);
-        if (existingToken != null && !existingToken.isBlank()) {
-            redisTemplate.delete("RT::" + existingToken);
-        }
-        redisTemplate.delete("RT_USER::" + userId);
+    private AuthResponseDTO buildAuthResponse(User user, String providerUserId, String deviceId) {
+        String safeDevice = (deviceId == null || deviceId.isBlank()) ? "default" : deviceId.trim();
+        String accessToken = jwtUtil.generateToken(providerUserId, user.getRole(), user.getId(), safeDevice);
+        String refreshToken = sessionTokenManager.issueRefreshToken(user.getId(), safeDevice);
+
+        return AuthResponseDTO.builder()
+                .email(user.getEmail())
+                .role(user.getRole())
+                .accessToken(accessToken)
+                .refreshToken(refreshToken)
+                .expiresIn(jwtUtil.getExpirationMs())
+                .userId(user.getId())
+                .build();
     }
 
     private void ensureAccountActive(User user) {
