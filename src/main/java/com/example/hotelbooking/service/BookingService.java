@@ -15,6 +15,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import com.example.hotelbooking.dto.booking.BookingDetailDTO;
+import com.example.hotelbooking.dto.booking.BookingReportMonthDTO;
 import com.example.hotelbooking.dto.booking.BookingRequestDTO;
 import com.example.hotelbooking.dto.booking.BookingSummaryDTO;
 import com.example.hotelbooking.enums.BookingStatusEnum;
@@ -633,6 +634,30 @@ public class BookingService {
                 LocalDateTime endDateTime = endDate.plusDays(1).atStartOfDay();
 
                 return bookingRepository.calculateTotalNightsBetween(accommodationId, startDateTime, endDateTime);
+        }
+
+        public List<BookingReportMonthDTO> getMonthlyBookingReport(
+                        String providerId, Long accommodationId, int year) {
+                UserAuthProvider userAuthProvider = userAuthProviderRepository.findByProviderUserId(providerId)
+                                .orElseThrow(() -> new NotFoundException("User auth provider not found"));
+
+                Set<Long> staffAccommodations = getHostAccommodationIds(userAuthProvider);
+                if (!staffAccommodations.contains(accommodationId)) {
+                        throw new AccessDeniedException("Accommodation not found for the provider");
+                }
+
+                LocalDateTime startDateTime = LocalDate.of(year, 1, 1).atStartOfDay();
+                LocalDateTime endDateTime = LocalDate.of(year + 1, 1, 1).atStartOfDay();
+
+                List<Map<String, Object>> rows = bookingRepository.countBookingsByMonthForAccommodation(
+                                accommodationId, startDateTime, endDateTime);
+
+                return rows.stream()
+                                .map(row -> BookingReportMonthDTO.builder()
+                                                .month(((Number) row.get("month")).intValue())
+                                                .totalBookings(((Number) row.get("totalBookings")).longValue())
+                                                .build())
+                                .toList();
         }
 
         @Scheduled(fixedDelay = 60000)

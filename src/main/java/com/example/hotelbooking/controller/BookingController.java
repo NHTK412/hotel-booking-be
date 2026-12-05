@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.example.hotelbooking.dto.booking.BookingDetailDTO;
+import com.example.hotelbooking.dto.booking.BookingReportMonthDTO;
 import com.example.hotelbooking.dto.booking.BookingRequestDTO;
 import com.example.hotelbooking.dto.booking.BookingSummaryDTO;
 import com.example.hotelbooking.enums.BookingStatusEnum;
@@ -428,6 +429,25 @@ public class BookingController {
                 ApiResponse<Long> response = new ApiResponse<>(true,
                                 "Lấy tổng số đêm lưu trú thành công",
                                 totalNights);
+
+                return ResponseEntity.ok(response);
+        }
+
+        @Operation(summary = "Báo cáo tổng đơn đặt theo tháng trong năm (Host)", description = "Thống kê số lượng đơn hoàn tất theo từng tháng của năm được chọn")
+        @PreAuthorize("hasRole('HOST')")
+        @GetMapping("/host/{accommodationId}/monthly-report")
+        public ResponseEntity<ApiResponse<List<BookingReportMonthDTO>>> getMonthlyBookingReport(
+                        @AuthenticationPrincipal CustomUserDetails customerUserDetails,
+                        @PathVariable Long accommodationId,
+                        @RequestParam int year) {
+
+                String providerId = customerUserDetails.getProviderId();
+                List<BookingReportMonthDTO> monthlyReport = bookingService.getMonthlyBookingReport(
+                                providerId, accommodationId, year);
+
+                ApiResponse<List<BookingReportMonthDTO>> response = new ApiResponse<>(true,
+                                "Lấy báo cáo số lượng đơn đặt theo tháng thành công",
+                                monthlyReport);
 
                 return ResponseEntity.ok(response);
         }
