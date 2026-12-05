@@ -80,21 +80,32 @@ public class SecurityConfig {
                                 session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
 
                 http.authorizeHttpRequests(auth -> auth
+                                .requestMatchers("/auth/logout-all").authenticated()
                                 .requestMatchers(
                                                 "/auth/**",
                                                 "/swagger-ui/**",
                                                 "/swagger-ui.html",
                                                 "/v3/api-docs/**",
-                                                "/images/**",
+                                                "/images/**")
+                                .permitAll()
+                                .requestMatchers(org.springframework.http.HttpMethod.POST, "/zalopay/callback")
+                                .permitAll()
+                                .requestMatchers(
+                                                "/accommodations/my",
+                                                "/accommodations/favorite",
+                                                "/accommodations/favorite/**",
+                                                "/room-types/host")
+                                .authenticated()
+                                .requestMatchers(org.springframework.http.HttpMethod.GET,
                                                 "/locations/**",
-                                                "/room-types/**",
+                                                "/accommodations",
                                                 "/accommodations/search",
                                                 "/accommodations/nearby",
-                                                "/zalopay/callback")
-                                .permitAll()
-                                .requestMatchers(org.springframework.http.HttpMethod.GET,
-                                                "/accommodations",
                                                 "/accommodations/{accommodationId}",
+                                                "/room-types/search",
+                                                "/room-types/accommodations/{accommodationId}",
+                                                "/room-types/{roomTypeId}",
+                                                "/room-types/{roomTypeId}/rooms",
                                                 "/reviews")
                                 .permitAll()
                                 .anyRequest().authenticated());

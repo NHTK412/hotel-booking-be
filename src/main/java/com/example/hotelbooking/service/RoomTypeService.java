@@ -25,6 +25,8 @@ import com.example.hotelbooking.model.UserAuthProvider;
 import com.example.hotelbooking.repository.AccommodationRepository;
 import com.example.hotelbooking.repository.RoomTypeRepository;
 import com.example.hotelbooking.repository.UserAuthProviderRepository;
+import com.example.hotelbooking.security.AccommodationAccessValidator;
+import com.example.hotelbooking.security.CustomUserDetails;
 
 import jakarta.transaction.Transactional;
 
@@ -50,6 +52,9 @@ public class RoomTypeService {
     public RoomTypeDetailDTO getRoomTypeById(Long roomTypeId) {
         RoomType roomType = roomTypeRepository.findById(roomTypeId)
                 .orElseThrow(() -> new NotFoundException("Room type not found with id: " + roomTypeId));
+        if (Boolean.TRUE.equals(roomType.getIsDeleted())) {
+            throw new NotFoundException("Room type not found with id: " + roomTypeId);
+        }
 
         return mapToRoomTypeDetailDTO(roomType);
     }
@@ -297,6 +302,30 @@ public class RoomTypeService {
         return getRoomsByRoomType(roomTypeId, false);
     }
 
+    public List<RoomSummaryDTO> getRoomsByRoomType(CustomUserDetails principal, Long roomTypeId, Boolean isDeleted) {
+        RoomType roomType = roomTypeRepository.findById(roomTypeId)
+                .orElseThrow(() -> new NotFoundException("Room type not found with id: " + roomTypeId));
+
+        boolean filterDeleted = Boolean.TRUE.equals(isDeleted);
+        if (filterDeleted) {
+            if (principal == null) {
+                throw new AccessDeniedException("Bạn không có quyền xem dữ liệu phòng đã xóa.");
+            }
+            if (!AccommodationAccessValidator.hasAdminAuthority(principal)) {
+                UserAuthProvider authProvider = getUserAuthProvider(principal.getProviderId());
+                AccommodationAccessValidator.requireActiveManager(
+                        authProvider, roomType.getAccommodation().getAccommodationId());
+            }
+        } else if (Boolean.TRUE.equals(roomType.getIsDeleted())) {
+            throw new NotFoundException("Room type not found with id: " + roomTypeId);
+        }
+
+        return roomType.getRooms().stream()
+                .filter(r -> Boolean.TRUE.equals(r.getIsDeleted()) == filterDeleted)
+                .map(this::mapToRoomSummaryDTO)
+                .toList();
+    }
+
     public List<RoomSummaryDTO> getRoomsByRoomType(Long roomTypeId, Boolean isDeleted) {
         RoomType roomType = roomTypeRepository.findById(roomTypeId)
                 .orElseThrow(() -> new NotFoundException("Room type not found with id: " + roomTypeId));
@@ -368,18 +397,35 @@ public class RoomTypeService {
 
     public List<RoomTypeSummaryDTO> getHostRoomTypes(String providerId, Long accommodationId, Boolean isDeleted, Pageable pageable) {
         UserAuthProvider userAuthProvider = getUserAuthProvider(providerId);
-        List<AccommodationStaff> staffs = userAuthProvider.getUser().getAccommodationStaffs();
+        if (userAuthProvider.getUser() != null && userAuthProvider.getUser().getRole() == com.example.hotelbooking.enums.UserRoleEnum.ROLE_ADMIN) {
+            boolean filterDeleted = Boolean.TRUE.equals(isDeleted);
+            if (accommodationId != null) {
+                return roomTypeRepository.findByAccommodation_AccommodationIdAndIsDeleted(accommodationId, filterDeleted, pageable)
+                        .stream().map(this::mapToRoomTypeSummaryDTO).toList();
+            }
+            return roomTypeRepository.findAll(pageable).stream()
+                    .filter(rt -> Boolean.TRUE.equals(rt.getIsDeleted()) == filterDeleted)
+                    .map(this::mapToRoomTypeSummaryDTO).toList();
+        }
+
+        List<AccommodationStaff> staffs = userAuthProvider.getUser() != null
+                ? userAuthProvider.getUser().getAccommodationStaffs()
+                : null;
         if (staffs == null || staffs.isEmpty()) {
             return List.of();
         }
 
-        List<Long> managedAccommodationIds = staffs.stream()
-                .filter(s -> !Boolean.TRUE.equals(s.getIsDeleted()))
-                .map(s -> s.getAccommodation().getAccommodationId())
-                .distinct()
-                .toList();
-
         boolean filterDeleted = Boolean.TRUE.equals(isDeleted);
+        List<Long> managedAccommodationIds;
+        if (filterDeleted) {
+            managedAccommodationIds = AccommodationAccessValidator.getActiveManagerAccommodationIds(userAuthProvider.getUser());
+            if (managedAccommodationIds.isEmpty()) {
+                throw new AccessDeniedException("Chỉ Quản lý khách sạn (ROLE_MANAGER) đang hoạt động mới có quyền xem loại phòng đã xóa.");
+            }
+        } else {
+            managedAccommodationIds = AccommodationAccessValidator.getActiveStaffAccommodationIds(userAuthProvider)
+                    .stream().toList();
+        }
 
         if (accommodationId != null) {
             if (!managedAccommodationIds.contains(accommodationId)) {
@@ -431,20 +477,6 @@ public class RoomTypeService {
     }
 
     private void ensureHostHasAccommodation(UserAuthProvider userAuthProvider, Long accommodationId) {
-        if (userAuthProvider.getUser() == null) {
-            throw new AccessDeniedException("Accommodation not found with id: " + accommodationId + " for the user.");
-        }
-
-        List<AccommodationStaff> staffAssignments = userAuthProvider.getUser()
-                .getAccommodationStaffs();
-
-        boolean hasAccess = staffAssignments != null && staffAssignments.stream()
-                .filter(staff -> !Boolean.TRUE.equals(staff.getIsDeleted()))
-                .map(staff -> staff.getAccommodation().getAccommodationId())
-                .anyMatch(id -> id.equals(accommodationId));
-
-        if (!hasAccess) {
-            throw new AccessDeniedException("Accommodation not found with id: " + accommodationId + " for the user.");
-        }
+        AccommodationAccessValidator.requireActiveManager(userAuthProvider, accommodationId);
     }
 }

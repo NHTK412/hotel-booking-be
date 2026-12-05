@@ -18,6 +18,7 @@ import com.example.hotelbooking.dto.booking.BookingDetailDTO;
 import com.example.hotelbooking.dto.booking.BookingReportMonthDTO;
 import com.example.hotelbooking.dto.booking.BookingRequestDTO;
 import com.example.hotelbooking.dto.booking.BookingSummaryDTO;
+import com.example.hotelbooking.enums.AccommodationStaffRoleEnum;
 import com.example.hotelbooking.enums.BookingStatusEnum;
 import com.example.hotelbooking.enums.StatusEnum;
 import com.example.hotelbooking.enums.UserRoleEnum;
@@ -36,6 +37,7 @@ import com.example.hotelbooking.repository.RoomRepository;
 import com.example.hotelbooking.repository.RoomTypeRepository;
 import com.example.hotelbooking.repository.UserAuthProviderRepository;
 import com.example.hotelbooking.repository.UserRepository;
+import com.example.hotelbooking.security.AccommodationAccessValidator;
 import com.google.firebase.messaging.FirebaseMessagingException;
 
 import jakarta.transaction.Transactional;
@@ -62,14 +64,12 @@ public class BookingService {
                 this.fcmService = fcmService;
         }
 
-        private Set<Long> getHostAccommodationIds(UserAuthProvider userAuthProvider) {
-                if (userAuthProvider == null || userAuthProvider.getUser() == null || userAuthProvider.getUser().getAccommodationStaffs() == null) {
-                        return Collections.emptySet();
-                }
-                return userAuthProvider.getUser().getAccommodationStaffs().stream()
-                                .filter(staff -> !Boolean.TRUE.equals(staff.getIsDeleted()))
-                                .map(staff -> staff.getAccommodation().getAccommodationId())
-                                .collect(Collectors.toSet());
+        private void requireOperationalAccess(UserAuthProvider userAuthProvider, Long accommodationId) {
+                AccommodationAccessValidator.requireActiveStaff(userAuthProvider, accommodationId);
+        }
+
+        private void requireFinancialReportAccess(UserAuthProvider userAuthProvider, Long accommodationId) {
+                AccommodationAccessValidator.requireActiveManager(userAuthProvider, accommodationId);
         }
 
         @Transactional
@@ -161,14 +161,9 @@ public class BookingService {
                                 .orElseThrow(() -> new NotFoundException("Booking not found"));
 
                 if (userRole == UserRoleEnum.ROLE_HOST) {
-                        Set<Long> staffAccommodations = getHostAccommodationIds(userAuthProvider);
-
                         Long bookingAccommodationId = booking.getRoom().getRoomType().getAccommodation()
                                         .getAccommodationId();
-
-                        if (!staffAccommodations.contains(bookingAccommodationId)) {
-                                throw new AccessDeniedException("Booking not found for the provider");
-                        }
+                        requireOperationalAccess(userAuthProvider, bookingAccommodationId);
 
                 } else if (userRole == UserRoleEnum.ROLE_CUSTOMER) {
                         Long bookingUserId = booking.getUser().getId();
@@ -189,11 +184,7 @@ public class BookingService {
                 UserAuthProvider userAuthProvider = userAuthProviderRepository.findByProviderUserId(providerId)
                                 .orElseThrow(() -> new NotFoundException("User auth provider not found"));
 
-                Set<Long> staffAccommodations = getHostAccommodationIds(userAuthProvider);
-
-                if (!staffAccommodations.contains(accommodationId)) {
-                        throw new AccessDeniedException("Accommodation not found for the provider");
-                }
+                requireOperationalAccess(userAuthProvider, accommodationId);
 
                 Pageable pageable = PageRequest.of(page, size);
 
@@ -240,15 +231,22 @@ public class BookingService {
                 UserAuthProvider userAuthProvider = userAuthProviderRepository.findByProviderUserId(providerId)
                                 .orElseThrow(() -> new NotFoundException("User auth provider not found"));
 
-                Set<Long> staffAccommodations = getHostAccommodationIds(userAuthProvider);
-
                 final Booking booking = bookingRepository.findById(bookingId)
                                 .orElseThrow(() -> new NotFoundException("Booking not found"));
 
                 Long bookingAccommodationId = booking.getRoom().getRoomType().getAccommodation().getAccommodationId();
 
-                if (!staffAccommodations.contains(bookingAccommodationId)) {
-                        throw new AccessDeniedException("Booking not found for the provider");
+                AccommodationStaff activeStaff = AccommodationAccessValidator.requireActiveStaff(
+                                userAuthProvider, bookingAccommodationId);
+
+                if (activeStaff != null && activeStaff.getRole() == AccommodationStaffRoleEnum.ROLE_RECEPTIONIST) {
+                        boolean allowedForReceptionist = status == BookingStatusEnum.CHECKED_IN
+                                        || status == BookingStatusEnum.CHECKED_OUT
+                                        || (status != null && "NO_SHOW".equals(status.name()));
+                        if (!allowedForReceptionist) {
+                                throw new AccessDeniedException(
+                                                "Nhân viên lễ tân chỉ có quyền thực hiện Check-in, Check-out hoặc đánh dấu NO_SHOW.");
+                        }
                 }
 
                 booking.setStatus(status);
@@ -326,11 +324,7 @@ public class BookingService {
                 UserAuthProvider userAuthProvider = userAuthProviderRepository.findByProviderUserId(providerId)
                                 .orElseThrow(() -> new NotFoundException("User auth provider not found"));
 
-                Set<Long> staffAccommodations = getHostAccommodationIds(userAuthProvider);
-
-                if (!staffAccommodations.contains(accommodationId)) {
-                        throw new AccessDeniedException("Accommodation not found for the provider");
-                }
+                requireOperationalAccess(userAuthProvider, accommodationId);
 
                 Pageable pageable = PageRequest.of(page, size);
 
@@ -348,16 +342,23 @@ public class BookingService {
                 UserAuthProvider userAuthProvider = userAuthProviderRepository.findByProviderUserId(providerId)
                                 .orElseThrow(() -> new NotFoundException("User auth provider not found"));
 
-                List<AccommodationStaff> staffs = userAuthProvider.getUser().getAccommodationStaffs();
+                if (userAuthProvider.getUser() != null && userAuthProvider.getUser().getRole() == UserRoleEnum.ROLE_ADMIN) {
+                        Pageable pageable = PageRequest.of(page, size);
+                        Page<Booking> bookingsPage = (accommodationId != null)
+                                        ? bookingRepository.findBookingsByHost(accommodationId, status, pageable)
+                                        : bookingRepository.findAll(pageable);
+                        return bookingsPage.stream().map(this::mapToBookingSummaryDTO).toList();
+                }
+
+                List<AccommodationStaff> staffs = userAuthProvider.getUser() != null
+                                ? userAuthProvider.getUser().getAccommodationStaffs()
+                                : null;
                 if (staffs == null || staffs.isEmpty()) {
                         return List.of();
                 }
 
-                List<Long> managedAccommodationIds = staffs.stream()
-                                .filter(staff -> !Boolean.TRUE.equals(staff.getIsDeleted()))
-                                .map(staff -> staff.getAccommodation().getAccommodationId())
-                                .distinct()
-                                .toList();
+                List<Long> managedAccommodationIds = AccommodationAccessValidator.getActiveStaffAccommodationIds(userAuthProvider)
+                                .stream().toList();
 
                 Pageable pageable = PageRequest.of(page, size);
                 Page<Booking> bookingsPage;
@@ -418,11 +419,7 @@ public class BookingService {
                 UserAuthProvider userAuthProvider = userAuthProviderRepository.findByProviderUserId(providerId)
                                 .orElseThrow(() -> new NotFoundException("User auth provider not found"));
 
-                Set<Long> staffAccommodations = getHostAccommodationIds(userAuthProvider);
-
-                if (!staffAccommodations.contains(accommodationId)) {
-                        throw new AccessDeniedException("Accommodation not found for the provider");
-                }
+                requireOperationalAccess(userAuthProvider, accommodationId);
 
                 LocalDateTime todayStart = LocalDate.now().atStartOfDay();
                 LocalDateTime todayEnd = todayStart.plusDays(1);
@@ -438,11 +435,7 @@ public class BookingService {
                 UserAuthProvider userAuthProvider = userAuthProviderRepository.findByProviderUserId(providerId)
                                 .orElseThrow(() -> new NotFoundException("User auth provider not found"));
 
-                Set<Long> staffAccommodations = getHostAccommodationIds(userAuthProvider);
-
-                if (!staffAccommodations.contains(accommodationId)) {
-                        throw new AccessDeniedException("Accommodation not found for the provider");
-                }
+                requireOperationalAccess(userAuthProvider, accommodationId);
 
                 LocalDateTime todayStart = LocalDate.now().atStartOfDay();
                 LocalDateTime todayEnd = todayStart.plusDays(1);
@@ -458,11 +451,7 @@ public class BookingService {
                 UserAuthProvider userAuthProvider = userAuthProviderRepository.findByProviderUserId(providerId)
                                 .orElseThrow(() -> new NotFoundException("User auth provider not found"));
 
-                Set<Long> staffAccommodations = getHostAccommodationIds(userAuthProvider);
-
-                if (!staffAccommodations.contains(accommodationId)) {
-                        throw new AccessDeniedException("Accommodation not found for the provider");
-                }
+                requireFinancialReportAccess(userAuthProvider, accommodationId);
 
                 LocalDateTime todayStart = LocalDate.now().atStartOfDay();
                 LocalDateTime todayEnd = todayStart.plusDays(1);
@@ -478,11 +467,7 @@ public class BookingService {
                 UserAuthProvider userAuthProvider = userAuthProviderRepository.findByProviderUserId(providerId)
                                 .orElseThrow(() -> new NotFoundException("User auth provider not found"));
 
-                Set<Long> staffAccommodations = getHostAccommodationIds(userAuthProvider);
-
-                if (!staffAccommodations.contains(accommodationId)) {
-                        throw new AccessDeniedException("Accommodation not found for the provider");
-                }
+                requireFinancialReportAccess(userAuthProvider, accommodationId);
 
                 LocalDateTime monthStart = LocalDate.now().withDayOfMonth(1).atStartOfDay();
                 LocalDateTime monthEnd = monthStart.plusMonths(1);
@@ -498,11 +483,7 @@ public class BookingService {
                 UserAuthProvider userAuthProvider = userAuthProviderRepository.findByProviderUserId(providerId)
                                 .orElseThrow(() -> new NotFoundException("User auth provider not found"));
 
-                Set<Long> staffAccommodations = getHostAccommodationIds(userAuthProvider);
-
-                if (!staffAccommodations.contains(accommodationId)) {
-                        throw new AccessDeniedException("Accommodation not found for the provider");
-                }
+                requireFinancialReportAccess(userAuthProvider, accommodationId);
 
                 LocalDateTime startDateTime = startDate.atStartOfDay();
                 LocalDateTime endDateTime = endDate.plusDays(1).atStartOfDay();
@@ -518,11 +499,7 @@ public class BookingService {
                 UserAuthProvider userAuthProvider = userAuthProviderRepository.findByProviderUserId(providerId)
                                 .orElseThrow(() -> new NotFoundException("User auth provider not found"));
 
-                Set<Long> staffAccommodations = getHostAccommodationIds(userAuthProvider);
-
-                if (!staffAccommodations.contains(accommodationId)) {
-                        throw new AccessDeniedException("Accommodation not found for the provider");
-                }
+                requireFinancialReportAccess(userAuthProvider, accommodationId);
 
                 List<Map<String, Object>> rawList = bookingRepository.fetchMonthlyRevenue(accommodationId, year);
                 return rawList.stream()
@@ -536,11 +513,7 @@ public class BookingService {
                 UserAuthProvider userAuthProvider = userAuthProviderRepository.findByProviderUserId(providerId)
                                 .orElseThrow(() -> new NotFoundException("User auth provider not found"));
 
-                Set<Long> staffAccommodations = getHostAccommodationIds(userAuthProvider);
-
-                if (!staffAccommodations.contains(accommodationId)) {
-                        throw new AccessDeniedException("Accommodation not found for the provider");
-                }
+                requireFinancialReportAccess(userAuthProvider, accommodationId);
 
                 List<Map<String, Object>> rawList = bookingRepository.fetchYearlyRevenue(accommodationId);
                 return rawList.stream()
@@ -555,11 +528,7 @@ public class BookingService {
                 UserAuthProvider userAuthProvider = userAuthProviderRepository.findByProviderUserId(providerId)
                                 .orElseThrow(() -> new NotFoundException("User auth provider not found"));
 
-                Set<Long> staffAccommodations = getHostAccommodationIds(userAuthProvider);
-
-                if (!staffAccommodations.contains(accommodationId)) {
-                        throw new AccessDeniedException("Accommodation not found for the provider");
-                }
+                requireFinancialReportAccess(userAuthProvider, accommodationId);
 
                 LocalDateTime startDateTime = startDate.atStartOfDay();
                 LocalDateTime endDateTime = endDate.plusDays(1).atStartOfDay();
@@ -572,11 +541,7 @@ public class BookingService {
                 UserAuthProvider userAuthProvider = userAuthProviderRepository.findByProviderUserId(providerId)
                                 .orElseThrow(() -> new NotFoundException("User auth provider not found"));
 
-                Set<Long> staffAccommodations = getHostAccommodationIds(userAuthProvider);
-
-                if (!staffAccommodations.contains(accommodationId)) {
-                        throw new AccessDeniedException("Accommodation not found for the provider");
-                }
+                requireFinancialReportAccess(userAuthProvider, accommodationId);
 
                 LocalDateTime startDateTime = startDate.atStartOfDay();
                 LocalDateTime endDateTime = endDate.plusDays(1).atStartOfDay();
@@ -592,11 +557,7 @@ public class BookingService {
                 UserAuthProvider userAuthProvider = userAuthProviderRepository.findByProviderUserId(providerId)
                                 .orElseThrow(() -> new NotFoundException("User auth provider not found"));
 
-                Set<Long> staffAccommodations = getHostAccommodationIds(userAuthProvider);
-
-                if (!staffAccommodations.contains(accommodationId)) {
-                        throw new AccessDeniedException("Accommodation not found for the provider");
-                }
+                requireFinancialReportAccess(userAuthProvider, accommodationId);
 
                 LocalDateTime startDateTime = startDate.atStartOfDay();
                 LocalDateTime endDateTime = endDate.plusDays(1).atStartOfDay();
@@ -608,11 +569,7 @@ public class BookingService {
                 UserAuthProvider userAuthProvider = userAuthProviderRepository.findByProviderUserId(providerId)
                                 .orElseThrow(() -> new NotFoundException("User auth provider not found"));
 
-                Set<Long> staffAccommodations = getHostAccommodationIds(userAuthProvider);
-
-                if (!staffAccommodations.contains(accommodationId)) {
-                        throw new AccessDeniedException("Accommodation not found for the provider");
-                }
+                requireFinancialReportAccess(userAuthProvider, accommodationId);
 
                 LocalDateTime startDateTime = startDate.atStartOfDay();
                 LocalDateTime endDateTime = endDate.plusDays(1).atStartOfDay();
@@ -624,11 +581,7 @@ public class BookingService {
                 UserAuthProvider userAuthProvider = userAuthProviderRepository.findByProviderUserId(providerId)
                                 .orElseThrow(() -> new NotFoundException("User auth provider not found"));
 
-                Set<Long> staffAccommodations = getHostAccommodationIds(userAuthProvider);
-
-                if (!staffAccommodations.contains(accommodationId)) {
-                        throw new AccessDeniedException("Accommodation not found for the provider");
-                }
+                requireFinancialReportAccess(userAuthProvider, accommodationId);
 
                 LocalDateTime startDateTime = startDate.atStartOfDay();
                 LocalDateTime endDateTime = endDate.plusDays(1).atStartOfDay();
@@ -641,10 +594,7 @@ public class BookingService {
                 UserAuthProvider userAuthProvider = userAuthProviderRepository.findByProviderUserId(providerId)
                                 .orElseThrow(() -> new NotFoundException("User auth provider not found"));
 
-                Set<Long> staffAccommodations = getHostAccommodationIds(userAuthProvider);
-                if (!staffAccommodations.contains(accommodationId)) {
-                        throw new AccessDeniedException("Accommodation not found for the provider");
-                }
+                requireFinancialReportAccess(userAuthProvider, accommodationId);
 
                 LocalDateTime startDateTime = LocalDate.of(year, 1, 1).atStartOfDay();
                 LocalDateTime endDateTime = LocalDate.of(year + 1, 1, 1).atStartOfDay();

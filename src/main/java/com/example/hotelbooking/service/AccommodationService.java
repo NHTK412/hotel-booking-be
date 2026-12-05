@@ -28,7 +28,9 @@ import com.example.hotelbooking.repository.UserRepository;
 import com.github.davidmoten.geo.GeoHash;
 import com.example.hotelbooking.model.Location;
 import com.example.hotelbooking.model.AccommodationStaff;
-import org.springframework.security.access.AccessDeniedException;
+import com.example.hotelbooking.enums.UserRoleEnum;
+import com.example.hotelbooking.exception.AccessDeniedException;
+import com.example.hotelbooking.security.AccommodationAccessValidator;
 
 import jakarta.transaction.Transactional;
 
@@ -179,6 +181,11 @@ public class AccommodationService {
                 Accommodation accommodation = accommodationRepository.findById(accommodationId)
                                 .orElseThrow(() -> new NotFoundException("Accommodation not found"));
 
+                if (Boolean.TRUE.equals(accommodation.getIsDeleted())
+                                && (user == null || user.getRole() != UserRoleEnum.ROLE_ADMIN)) {
+                        throw new NotFoundException("Accommodation not found");
+                }
+
                 return convertToDetailDTO(accommodation, user);
         }
 
@@ -322,21 +329,7 @@ public class AccommodationService {
         }
 
         private void ensureHostHasAccommodation(UserAuthProvider userAuthProvider, Long accommodationId) {
-                if (userAuthProvider.getUser() == null) {
-                        throw new AccessDeniedException("User account not found.");
-                }
-
-                List<AccommodationStaff> staffAssignments = userAuthProvider.getUser().getAccommodationStaffs();
-
-                boolean hasAccess = staffAssignments != null && staffAssignments.stream()
-                                .filter(staff -> !Boolean.TRUE.equals(staff.getIsDeleted()))
-                                .map(staff -> staff.getAccommodation().getAccommodationId())
-                                .anyMatch(id -> id.equals(accommodationId));
-
-                if (!hasAccess) {
-                        throw new AccessDeniedException(
-                                        "Bạn không có quyền quản trị hoặc chỉnh sửa cơ sở lưu trú này.");
-                }
+                AccommodationAccessValidator.requireActiveManager(userAuthProvider, accommodationId);
         }
 
         private AccommodationDetailDTO convertToDetailDTO(Accommodation accommodation) {
@@ -539,9 +532,7 @@ public class AccommodationService {
                 }
 
                 return user.getAccommodationStaffs().stream()
-                                .filter(staff -> !Boolean.TRUE.equals(staff.getIsDeleted()))
-                                .filter(staff -> staff.getAccommodation() != null
-                                                && !Boolean.TRUE.equals(staff.getAccommodation().getIsDeleted()))
+                                .filter(AccommodationAccessValidator::isActiveStaffAssignment)
                                 .map(staff -> convertToInfoHostDTO(staff.getAccommodation(), staff.getRole()))
                                 .collect(Collectors.toList());
         }
