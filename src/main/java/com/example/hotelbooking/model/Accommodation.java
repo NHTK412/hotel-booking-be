@@ -43,6 +43,12 @@ public class Accommodation extends BaseEntity {
     @Column(name = "isDeleted", nullable = false)
     private Boolean isDeleted = false;
 
+    @Column(name = "deleted_at")
+    private java.time.LocalDateTime deletedAt;
+
+    @Column(name = "deleted_by")
+    private Long deletedBy;
+
     @Column(name = "accommodationName", nullable = false)
     private String accommodationName;
 

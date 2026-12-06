@@ -133,6 +133,15 @@ public class RoomTypeService {
         return mapToRoomTypeDetailDTO(savedRoomType);
     }
 
+    public static final boolean ALLOW_DELETE_ROOMTYPE_WITH_ACTIVE_BOOKING = false;
+    public static final boolean ALLOW_DELETE_ROOM_WITH_ACTIVE_BOOKING = false;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.hotelbooking.repository.BookingRepository bookingRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AuditLogService auditLogService;
+
     @Transactional
     public RoomTypeDetailDTO deleteRoomType(String providerId, Long roomTypeId) {
         UserAuthProvider userAuthProvider = getUserAuthProvider(providerId);
@@ -140,8 +149,30 @@ public class RoomTypeService {
 
         ensureHostHasAccommodation(userAuthProvider, roomType.getAccommodation().getAccommodationId());
 
+        if (!ALLOW_DELETE_ROOMTYPE_WITH_ACTIVE_BOOKING
+                && bookingRepository != null
+                && bookingRepository.existsActiveBookingByRoomTypeId(roomTypeId)) {
+            throw new com.example.hotelbooking.exception.ConflictException(
+                    "DELETE_CONFLICT_LINKED_DATA",
+                    "Không thể xóa loại phòng đang có đơn đặt phòng hoạt động.");
+        }
+
+        Long actorId = userAuthProvider.getUser() != null ? userAuthProvider.getUser().getId() : null;
+        String actorRole = (userAuthProvider.getUser() != null && userAuthProvider.getUser().getRole() != null)
+                ? userAuthProvider.getUser().getRole().name() : null;
+
         roomType.setIsDeleted(true);
+        roomType.setDeletedAt(java.time.LocalDateTime.now(
+                com.example.hotelbooking.util.BookingPolicyConstants.SYSTEM_ZONE_ID));
+        roomType.setDeletedBy(actorId);
         roomTypeRepository.save(roomType);
+
+        if (auditLogService != null) {
+            auditLogService.record(actorId, actorRole, "SOFT_DELETE_ROOM_TYPE",
+                    "ROOM_TYPE", String.valueOf(roomTypeId),
+                    java.util.Map.of("isDeleted", false),
+                    java.util.Map.of("isDeleted", true, "deletedBy", String.valueOf(actorId)));
+        }
 
         return mapToRoomTypeDetailDTO(roomType);
     }
@@ -154,6 +185,8 @@ public class RoomTypeService {
         ensureHostHasAccommodation(userAuthProvider, roomType.getAccommodation().getAccommodationId());
 
         roomType.setIsDeleted(false);
+        roomType.setDeletedAt(null);
+        roomType.setDeletedBy(null);
         roomTypeRepository.save(roomType);
 
         return mapToRoomTypeDetailDTO(roomType);
@@ -273,13 +306,37 @@ public class RoomTypeService {
 
         ensureHostHasAccommodation(userAuthProvider, roomType.getAccommodation().getAccommodationId());
 
+        if (!ALLOW_DELETE_ROOM_WITH_ACTIVE_BOOKING
+                && bookingRepository != null
+                && roomIds != null && !roomIds.isEmpty()
+                && bookingRepository.existsActiveBookingByRoomIds(roomIds)) {
+            throw new com.example.hotelbooking.exception.ConflictException(
+                    "DELETE_CONFLICT_LINKED_DATA",
+                    "Không thể xóa phòng vật lý đang có đơn đặt phòng hoạt động.");
+        }
+
+        Long actorId = userAuthProvider.getUser() != null ? userAuthProvider.getUser().getId() : null;
+        String actorRole = (userAuthProvider.getUser() != null && userAuthProvider.getUser().getRole() != null)
+                ? userAuthProvider.getUser().getRole().name() : null;
+        java.time.LocalDateTime now = java.time.LocalDateTime.now(
+                com.example.hotelbooking.util.BookingPolicyConstants.SYSTEM_ZONE_ID);
+
         roomType.getRooms().forEach(e -> {
             if (roomIds.contains(e.getRoomId())) {
                 e.setIsDeleted(true);
+                e.setDeletedAt(now);
+                e.setDeletedBy(actorId);
             }
         });
 
         roomTypeRepository.save(roomType);
+
+        if (auditLogService != null) {
+            auditLogService.record(actorId, actorRole, "SOFT_DELETE_ROOMS",
+                    "ROOM", String.valueOf(roomIds),
+                    java.util.Map.of("roomTypeId", roomTypeId, "isDeleted", false),
+                    java.util.Map.of("roomTypeId", roomTypeId, "deletedRoomIds", roomIds));
+        }
 
         return roomType.getRooms().stream().map(this::mapToRoomSummaryDTO).toList();
     }

@@ -56,6 +56,9 @@ public class RefundService {
     private final ApplicationEventPublisher eventPublisher;
     private final VoucherService voucherService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AuditLogService auditLogService;
+
     @Transactional(readOnly = true)
     public CancelPreviewResponseDTO previewCancel(String providerId, Long bookingId) {
         User user = resolveUser(providerId);
@@ -225,6 +228,13 @@ public class RefundService {
         refund.setProcessedBy(admin.getId());
         refund.setProcessedAt(LocalDateTime.now(BookingPolicyConstants.SYSTEM_ZONE_ID));
         Refund saved = refundRepository.save(refund);
+
+        if (auditLogService != null) {
+            auditLogService.record(admin.getId(), admin.getRole().name(), "APPROVE_REFUND",
+                    "REFUND", String.valueOf(refundId),
+                    java.util.Map.of("status", RefundStatusEnum.PENDING.name()),
+                    java.util.Map.of("status", RefundStatusEnum.COMPLETED.name(), "amount", saved.getAmount()));
+        }
 
         eventPublisher.publishEvent(new RefundCompletedEvent(
                 saved.getRefundId(),

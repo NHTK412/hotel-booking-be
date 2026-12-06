@@ -268,4 +268,40 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
                         @Param("checkInAt") LocalDateTime checkInAt,
                         @Param("checkOutAt") LocalDateTime checkOutAt);
 
+        @Query("""
+                        SELECT COUNT(b) > 0
+                        FROM Booking b
+                        WHERE b.room.roomType.accommodation.accommodationId = :accommodationId
+                          AND b.status IN (
+                                com.example.hotelbooking.enums.BookingStatusEnum.WAITING_FOR_PAYMENT,
+                                com.example.hotelbooking.enums.BookingStatusEnum.CONFIRMED,
+                                com.example.hotelbooking.enums.BookingStatusEnum.CHECKED_IN
+                          )
+                        """)
+        boolean existsActiveBookingByAccommodationId(@Param("accommodationId") Long accommodationId);
+
+        @Query("""
+                        SELECT COUNT(b) > 0
+                        FROM Booking b
+                        WHERE b.room.roomType.roomtypeId = :roomTypeId
+                          AND b.status IN (
+                                com.example.hotelbooking.enums.BookingStatusEnum.WAITING_FOR_PAYMENT,
+                                com.example.hotelbooking.enums.BookingStatusEnum.CONFIRMED,
+                                com.example.hotelbooking.enums.BookingStatusEnum.CHECKED_IN
+                          )
+                        """)
+        boolean existsActiveBookingByRoomTypeId(@Param("roomTypeId") Long roomTypeId);
+
+        @Query("""
+                        SELECT COUNT(b) > 0
+                        FROM Booking b
+                        WHERE b.room.roomId IN :roomIds
+                          AND b.status IN (
+                                com.example.hotelbooking.enums.BookingStatusEnum.WAITING_FOR_PAYMENT,
+                                com.example.hotelbooking.enums.BookingStatusEnum.CONFIRMED,
+                                com.example.hotelbooking.enums.BookingStatusEnum.CHECKED_IN
+                          )
+                        """)
+        boolean existsActiveBookingByRoomIds(@Param("roomIds") List<Long> roomIds);
+
 }

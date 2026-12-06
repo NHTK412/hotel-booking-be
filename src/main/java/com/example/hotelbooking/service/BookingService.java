@@ -70,6 +70,9 @@ public class BookingService {
         @org.springframework.beans.factory.annotation.Autowired(required = false)
         private NotificationService notificationService;
 
+        @org.springframework.beans.factory.annotation.Autowired(required = false)
+        private AuditLogService auditLogService;
+
         public BookingService(BookingRepository bookingRepository, RoomTypeRepository roomTypeRepository,
                         RoomRepository roomRepository, UserRepository userRepository,
                         UserAuthProviderRepository userAuthProviderRepository, FcmService fcmService,
@@ -355,8 +358,19 @@ public class BookingService {
                         }
                 }
 
+                BookingStatusEnum oldStatus = booking.getStatus();
                 booking.setStatus(status);
                 bookingRepository.save(booking);
+
+                if (auditLogService != null) {
+                        Long actorId = userAuthProvider.getUser() != null ? userAuthProvider.getUser().getId() : null;
+                        String actorRole = (userAuthProvider.getUser() != null && userAuthProvider.getUser().getRole() != null)
+                                        ? userAuthProvider.getUser().getRole().name() : null;
+                        auditLogService.record(actorId, actorRole, "UPDATE_BOOKING_STATUS",
+                                        "BOOKING", String.valueOf(bookingId),
+                                        Map.of("status", oldStatus.name()),
+                                        Map.of("status", status.name()));
+                }
 
                 return mapToBookingDetailDTO(booking);
         }
