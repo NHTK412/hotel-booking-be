@@ -17,6 +17,9 @@ minio.endpoint=http://localhost:9000
 minio.public-url=http://localhost:9000
 minio.access-key=<CHANGE_ME_MINIO_ADMIN_USER>
 minio.secret-key=<CHANGE_ME_MINIO_STRONG_PASSWORD>
+minio.bucket.avatars=hotel-avatars
+minio.bucket.accommodations=hotel-accommodations
+minio.bucket.public=hotel-public
 
 jwt.secret-key=<CHANGE_ME_GENERATE_256_BIT_SECRET>
 jwt.expiration-ms=900000
