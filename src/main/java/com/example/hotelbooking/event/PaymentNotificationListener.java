@@ -2,12 +2,14 @@ package com.example.hotelbooking.event;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 import com.example.hotelbooking.service.MailService;
+import com.example.hotelbooking.service.NotificationService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -19,7 +21,7 @@ public class PaymentNotificationListener {
     private final MailService mailService;
 
     @Async
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onPaymentSucceeded(PaymentSucceededEvent event) {
         if (event.customerEmail() == null || event.customerEmail().isBlank()) {
             return;
@@ -37,10 +39,19 @@ public class PaymentNotificationListener {
                 + "Bạn có thể xem chi tiết đơn hàng trên app.\n"
                 + "Trân trọng,\n"
                 + "Khách sạn của chúng tôi.";
-        try {
-            mailService.sendEmail(event.customerEmail(), "Thông báo đơn hàng ZaloPay", emailBody);
-        } catch (Exception ex) {
-            log.error("Không thể gửi email xác nhận thanh toán cho booking {}: {}", event.bookingId(), ex.getMessage());
+        int attempt = 0;
+        while (attempt < NotificationService.NOTIFICATION_RETRY_LIMIT) {
+            attempt++;
+            try {
+                mailService.sendEmail(event.customerEmail(), "Thông báo đơn hàng ZaloPay", emailBody);
+                return;
+            } catch (Exception ex) {
+                log.warn("[PaymentSucceededEvent] Gửi email thất bại lần {}/{} cho booking {} (traceId={}): {}",
+                        attempt, NotificationService.NOTIFICATION_RETRY_LIMIT,
+                        event.bookingId(), MDC.get("traceId"), ex.getMessage());
+            }
         }
+        log.error("[PaymentSucceededEvent] Đã hết {} lần thử gửi email xác nhận cho booking {} (traceId={}).",
+                NotificationService.NOTIFICATION_RETRY_LIMIT, event.bookingId(), MDC.get("traceId"));
     }
 }

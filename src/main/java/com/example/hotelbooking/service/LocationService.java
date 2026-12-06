@@ -3,9 +3,12 @@ package com.example.hotelbooking.service;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+
+import com.example.hotelbooking.config.RedisConfig;
 
 import com.example.hotelbooking.dto.location.LocationResponseDTO;
 import com.example.hotelbooking.exception.NotFoundException;
@@ -99,6 +102,7 @@ public class LocationService {
         return value.isEmpty() ? null : value;
     }
 
+    @Cacheable(value = RedisConfig.CACHE_LOCATIONS, key = "'id:' + #locationId")
     public LocationResponseDTO getLocationById(Long locationId) {
         Location location = locationRepository.findById(locationId)
                 .orElseThrow(() -> new NotFoundException("Location not found"));
@@ -106,10 +110,12 @@ public class LocationService {
         return mapToDTO(location);
     }
 
+    @Cacheable(value = RedisConfig.CACHE_LOCATIONS, key = "'allProvinces'")
     public List<String> getAllProvinces() {
         return locationRepository.findAllDistinctProvinces();
     }
 
+    @Cacheable(value = RedisConfig.CACHE_LOCATIONS, key = "'districts:' + (#provinceName != null ? #provinceName.trim().toLowerCase() : '')")
     public List<LocationResponseDTO> getDistrictsByProvince(String provinceName) {
         if (provinceName == null || provinceName.trim().isEmpty()) {
             return List.of();
@@ -120,6 +126,7 @@ public class LocationService {
                 .toList();
     }
 
+    @Cacheable(value = RedisConfig.CACHE_LOCATIONS, key = "'allLocations'")
     public List<LocationResponseDTO> getAllLocations() {
         List<Location> locations = locationRepository.findAllOrdered();
         return locations.stream()
