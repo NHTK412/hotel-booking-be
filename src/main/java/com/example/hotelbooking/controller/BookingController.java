@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -53,7 +54,7 @@ public class BookingController {
                 ApiResponse<BookingDetailDTO> response = new ApiResponse<>(true, "Đặt phòng thành công",
                                 bookingDetailDTO);
 
-                return ResponseEntity.ok(response);
+                return ResponseEntity.status(HttpStatus.CREATED).body(response);
         }
 
         @Operation(summary = "Xem chi tiết đơn đặt phòng theo ID (Admin, Host & Khách hàng)", description = "Lấy thông tin chi tiết đơn đặt phòng bao gồm khách hàng, phòng đã đặt, giá tiền và trạng thái")

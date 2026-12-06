@@ -243,4 +243,21 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
                         @Param("startDateTime") LocalDateTime startDateTime,
                         @Param("endDateTime") LocalDateTime endDateTime);
 
+        @Query("""
+                        SELECT COUNT(b) > 0
+                        FROM Booking b
+                        WHERE b.room.roomId = :roomId
+                          AND b.status IN (
+                                com.example.hotelbooking.enums.BookingStatusEnum.WAITING_FOR_PAYMENT,
+                                com.example.hotelbooking.enums.BookingStatusEnum.PENDING,
+                                com.example.hotelbooking.enums.BookingStatusEnum.CHECKED_IN
+                          )
+                          AND b.checkInAt < :checkOutAt
+                          AND b.checkOutAt > :checkInAt
+                        """)
+        boolean existsOverlappingBooking(
+                        @Param("roomId") Long roomId,
+                        @Param("checkInAt") LocalDateTime checkInAt,
+                        @Param("checkOutAt") LocalDateTime checkOutAt);
+
 }

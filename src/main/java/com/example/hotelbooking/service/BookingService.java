@@ -13,6 +13,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.example.hotelbooking.dto.booking.BookingDetailDTO;
 import com.example.hotelbooking.dto.booking.BookingReportMonthDTO;
@@ -40,11 +42,11 @@ import com.example.hotelbooking.repository.UserRepository;
 import com.example.hotelbooking.security.AccommodationAccessValidator;
 import com.google.firebase.messaging.FirebaseMessagingException;
 
-import jakarta.transaction.Transactional;
-
 @Service
 @Transactional
 public class BookingService {
+
+        public static final boolean ALLOW_OVERBOOKING = false;
 
         private final BookingRepository bookingRepository;
         private final RoomTypeRepository roomTypeRepository;
@@ -72,7 +74,7 @@ public class BookingService {
                 AccommodationAccessValidator.requireActiveManager(userAuthProvider, accommodationId);
         }
 
-        @Transactional
+        @Transactional(isolation = Isolation.READ_COMMITTED)
         public BookingDetailDTO createBooking(String username, BookingRequestDTO bookingRequestDTO) {
 
                 if (bookingRequestDTO.getCheckInDate() == null || bookingRequestDTO.getCheckOutDate() == null) {
@@ -85,34 +87,36 @@ public class BookingService {
                         throw new BadRequestException("Check-out date must be after check-in date");
                 }
 
-                final List<Room> availableRooms = roomRepository
-                                .findRoomAvailableByRoomTypeId(bookingRequestDTO.getRoomTypeId(),
-                                                bookingRequestDTO.getCheckInDate().atTime(14, 0),
-                                                bookingRequestDTO.getCheckOutDate().atTime(12, 0));
+                final LocalDateTime checkInAt = bookingRequestDTO.getCheckInDate().atTime(14, 0);
+                final LocalDateTime checkOutAt = bookingRequestDTO.getCheckOutDate().atTime(12, 0);
 
-                if (availableRooms.isEmpty()) {
-                        roomTypeRepository.findById(bookingRequestDTO.getRoomTypeId()).ifPresent(rt -> {
-                                if (Boolean.TRUE.equals(rt.getIsDeleted())) {
-                                        throw new NotFoundException("Loại phòng này không tồn tại hoặc đã bị xóa.");
-                                }
-                                if (rt.getStatus() == StatusEnum.INACTIVE) {
-                                        throw new BadRequestException("Loại phòng này hiện đang tạm ngưng nhận đặt (INACTIVE), quý khách chỉ có thể xem thông tin.");
-                                }
-                        });
-                        throw new NotFoundException("No available rooms for the selected room type and dates");
-                }
+                final Room lockedRoom = roomRepository
+                                .findFirstAvailableRoomForUpdateSkipLocked(
+                                                bookingRequestDTO.getRoomTypeId(),
+                                                checkInAt,
+                                                checkOutAt)
+                                .orElseThrow(() -> {
+                                        var rtOpt = roomTypeRepository.findById(bookingRequestDTO.getRoomTypeId());
+                                        if (rtOpt.isPresent()) {
+                                                var rt = rtOpt.get();
+                                                if (Boolean.TRUE.equals(rt.getIsDeleted())
+                                                                || (rt.getAccommodation() != null
+                                                                                && Boolean.TRUE.equals(rt.getAccommodation().getIsDeleted()))) {
+                                                        return new NotFoundException("Loại phòng hoặc cơ sở lưu trú không tồn tại hoặc đã bị xóa.");
+                                                }
+                                                if (rt.getStatus() == StatusEnum.INACTIVE) {
+                                                        return new BadRequestException(
+                                                                        "Loại phòng này hiện đang tạm ngưng nhận đặt (INACTIVE), quý khách chỉ có thể xem thông tin.");
+                                                }
+                                        }
+                                        return new ConflictException("ROOM_NOT_AVAILABLE",
+                                                        "Không còn phòng trống cho loại phòng và khoảng thời gian đã chọn.");
+                                });
 
-                // Cưỡng chế kiểm tra & tăng version của phòng bằng Optimistic Lock
-                final Room lockedRoom = roomRepository.findByIdWithOptimisticLock(availableRooms.get(0).getRoomId())
-                                .orElseThrow(() -> new NotFoundException("Selected room is no longer available"));
-
-                if (lockedRoom.getRoomType() != null) {
-                        if (Boolean.TRUE.equals(lockedRoom.getRoomType().getIsDeleted())) {
-                                throw new NotFoundException("Loại phòng này không tồn tại hoặc đã bị xóa.");
-                        }
-                        if (lockedRoom.getRoomType().getStatus() == StatusEnum.INACTIVE) {
-                                throw new BadRequestException("Loại phòng này hiện đang tạm ngưng nhận đặt (INACTIVE), quý khách chỉ có thể xem thông tin.");
-                        }
+                if (!ALLOW_OVERBOOKING && bookingRepository.existsOverlappingBooking(
+                                lockedRoom.getRoomId(), checkInAt, checkOutAt)) {
+                        throw new ConflictException("ROOM_NOT_AVAILABLE",
+                                        "Phòng vừa được đặt bởi khách hàng khác, vui lòng thử lại.");
                 }
 
                 final UserAuthProvider userAuthProvider = userAuthProviderRepository.findByProviderUserId(username)
@@ -126,8 +130,8 @@ public class BookingService {
                 booking.setCustomerName(bookingRequestDTO.getCustomerName());
                 booking.setCustomerPhone(bookingRequestDTO.getCustomerPhone());
                 booking.setCustomerEmail(bookingRequestDTO.getCustomerEmail());
-                booking.setCheckInAt(bookingRequestDTO.getCheckInDate().atTime(12, 0));
-                booking.setCheckOutAt(bookingRequestDTO.getCheckOutDate().atTime(14, 0));
+                booking.setCheckInAt(checkInAt);
+                booking.setCheckOutAt(checkOutAt);
 
                 Integer numOfNights = (int) (bookingRequestDTO.getCheckOutDate().toEpochDay()
                                 - bookingRequestDTO.getCheckInDate().toEpochDay());
