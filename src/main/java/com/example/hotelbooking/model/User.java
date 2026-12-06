@@ -78,6 +78,12 @@ public class User extends BaseEntity {
     @Column(name = "isDeleted", nullable = false)
     private Boolean isDeleted = false;
 
+    @Column(name = "deleted_at")
+    private LocalDateTime deletedAt;
+
+    @Column(name = "deleted_by")
+    private Long deletedBy;
+
     @OneToMany(mappedBy = "user", cascade = CascadeType.ALL)
     private List<AccommodationStaff> accommodationStaffs = new ArrayList<>();
 

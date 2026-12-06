@@ -239,14 +239,38 @@ public class AccommodationService {
                 return convertToDetailDTO(accommodation);
         }
 
+        public static final boolean ALLOW_DELETE_ACCOMMODATION_WITH_BOOKING = false;
+
+        @org.springframework.beans.factory.annotation.Autowired(required = false)
+        private com.example.hotelbooking.repository.BookingRepository bookingRepository;
+
+        @org.springframework.beans.factory.annotation.Autowired(required = false)
+        private AuditLogService auditLogService;
+
         public AccommodationDetailDTO deleteAccommodation(Long accommodationId) {
                 Accommodation accommodation = accommodationRepository.findById(accommodationId)
                                 .orElseThrow(() -> new NotFoundException("Accommodation not found"));
 
+                if (!ALLOW_DELETE_ACCOMMODATION_WITH_BOOKING
+                                && bookingRepository != null
+                                && bookingRepository.existsActiveBookingByAccommodationId(accommodationId)) {
+                        throw new com.example.hotelbooking.exception.ConflictException(
+                                        "DELETE_CONFLICT_LINKED_DATA",
+                                        "Không thể xóa cơ sở lưu trú đang có đơn đặt phòng hoạt động (WAITING_FOR_PAYMENT / CONFIRMED / CHECKED_IN).");
+                }
+
                 accommodation.setIsDeleted(true);
+                accommodation.setDeletedAt(java.time.LocalDateTime.now(
+                                com.example.hotelbooking.util.BookingPolicyConstants.SYSTEM_ZONE_ID));
                 accommodationRepository.save(accommodation);
                 if (accommodation.getImage() != null && !accommodation.getImage().isBlank()) {
                         fileUploadService.markAttached(accommodation.getImage(), "ACCOMMODATION", accommodation.getAccommodationId());
+                }
+                if (auditLogService != null) {
+                        auditLogService.record(null, "ADMIN_OR_MANAGER", "SOFT_DELETE_ACCOMMODATION",
+                                        "ACCOMMODATION", String.valueOf(accommodationId),
+                                        java.util.Map.of("isDeleted", false),
+                                        java.util.Map.of("isDeleted", true, "deletedAt", String.valueOf(accommodation.getDeletedAt())));
                 }
 
                 return convertToDetailDTO(accommodation);
@@ -257,9 +281,17 @@ public class AccommodationService {
                                 .orElseThrow(() -> new NotFoundException("Accommodation not found"));
 
                 accommodation.setIsDeleted(false);
+                accommodation.setDeletedAt(null);
+                accommodation.setDeletedBy(null);
                 accommodationRepository.save(accommodation);
                 if (accommodation.getImage() != null && !accommodation.getImage().isBlank()) {
                         fileUploadService.markAttached(accommodation.getImage(), "ACCOMMODATION", accommodation.getAccommodationId());
+                }
+                if (auditLogService != null) {
+                        auditLogService.record(null, "ADMIN_OR_MANAGER", "RESTORE_ACCOMMODATION",
+                                        "ACCOMMODATION", String.valueOf(accommodationId),
+                                        java.util.Map.of("isDeleted", true),
+                                        java.util.Map.of("isDeleted", false));
                 }
 
                 return convertToDetailDTO(accommodation);
