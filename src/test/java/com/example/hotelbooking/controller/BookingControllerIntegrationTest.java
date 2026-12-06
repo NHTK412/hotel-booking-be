@@ -130,7 +130,7 @@ class BookingControllerIntegrationTest {
             mockMvc.perform(post("/bookings")
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(objectMapper.writeValueAsString(validDto)))
-                    .andExpect(status().isOk())
+                    .andExpect(status().isCreated())
                     .andExpect(jsonPath("$.success").value(true))
                     .andExpect(jsonPath("$.data.bookingId").value(100L))
                     .andExpect(jsonPath("$.data.status").value("WAITING_FOR_PAYMENT"));

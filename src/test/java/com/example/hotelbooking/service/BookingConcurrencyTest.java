@@ -6,7 +6,6 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
 import java.time.LocalDate;
-import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -20,12 +19,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 import com.example.hotelbooking.dto.booking.BookingDetailDTO;
 import com.example.hotelbooking.dto.booking.BookingRequestDTO;
 import com.example.hotelbooking.enums.StatusEnum;
 import com.example.hotelbooking.enums.UserRoleEnum;
+import com.example.hotelbooking.exception.ConflictException;
 import com.example.hotelbooking.model.Booking;
 import com.example.hotelbooking.model.Room;
 import com.example.hotelbooking.model.RoomType;
@@ -108,9 +107,9 @@ class BookingConcurrencyTest {
     }
 
     @Test
-    @DisplayName("Kiểm thử 10 requests đồng thời cùng đặt 1 phòng: Chỉ 1 request thành công, 9 requests còn lại bị chặn bởi Optimistic Lock")
+    @DisplayName("Kiểm thử 30 requests đồng thời cùng tranh 1 phòng cuối (Pessimistic SKIP LOCKED): Đúng 1 thành công, 29 Conflict ROOM_NOT_AVAILABLE")
     void testConcurrentBookingsForSingleRoom_OnlyOneSucceeds() throws InterruptedException {
-        int numberOfThreads = 10;
+        int numberOfThreads = 30;
         ExecutorService executorService = Executors.newFixedThreadPool(numberOfThreads);
         CountDownLatch readyLatch = new CountDownLatch(numberOfThreads);
         CountDownLatch startLatch = new CountDownLatch(1);
@@ -122,23 +121,14 @@ class BookingConcurrencyTest {
 
         when(userAuthProviderRepository.findByProviderUserId(anyString()))
                 .thenReturn(Optional.of(mockAuthProvider));
+        when(roomTypeRepository.findById(1L)).thenReturn(Optional.of(mockRoomType));
 
-        when(roomRepository.findRoomAvailableByRoomTypeId(any(), any(), any()))
-                .thenReturn(List.of(mockRoom));
-
-        // Giả lập cơ chế Optimistic Locking: Luồng đầu tiên vào thành công, các luồng
-        // tiếp theo gặp xung đột version
-        AtomicInteger versionIncrementer = new AtomicInteger(1);
-        when(roomRepository.findByIdWithOptimisticLock(101L)).thenAnswer(invocation -> {
-            int currentVersion = versionIncrementer.getAndIncrement();
-            if (currentVersion == 1) {
-                return Optional.of(mockRoom);
-            } else {
-                // Các luồng sau gặp xung đột phiên bản và ném
-                // ObjectOptimisticLockingFailureException
-                throw new ObjectOptimisticLockingFailureException(Room.class, 101L);
-            }
-        });
+        AtomicInteger roomLockCounter = new AtomicInteger(0);
+        when(roomRepository.findFirstAvailableRoomForUpdateSkipLocked(any(), any(), any()))
+                .thenAnswer(invocation -> roomLockCounter.getAndIncrement() == 0
+                        ? Optional.of(mockRoom)
+                        : Optional.empty());
+        when(bookingRepository.existsOverlappingBooking(any(), any(), any())).thenReturn(false);
 
         when(bookingRepository.save(any(Booking.class))).thenAnswer(invocation -> {
             Booking savedBooking = invocation.getArgument(0);
@@ -150,13 +140,17 @@ class BookingConcurrencyTest {
             executorService.submit(() -> {
                 readyLatch.countDown();
                 try {
-                    startLatch.await(); // Đợi tất cả 10 threads sẵn sàng để bắn cùng 1 mili-giây
+                    startLatch.await();
                     BookingDetailDTO result = bookingService.createBooking("test@gmail.com", requestDTO);
                     if (result != null) {
                         successCount.incrementAndGet();
                     }
-                } catch (ObjectOptimisticLockingFailureException e) {
-                    conflictCount.incrementAndGet();
+                } catch (ConflictException e) {
+                    if ("ROOM_NOT_AVAILABLE".equals(e.getErrorCode())) {
+                        conflictCount.incrementAndGet();
+                    } else {
+                        otherFailures.incrementAndGet();
+                    }
                 } catch (Exception e) {
                     otherFailures.incrementAndGet();
                 } finally {
@@ -166,13 +160,12 @@ class BookingConcurrencyTest {
         }
 
         readyLatch.await();
-        startLatch.countDown(); // Phát lệnh cho cả 10 luồng cùng chạy
-        doneLatch.await(); // Đợi cả 10 luồng hoàn tất
+        startLatch.countDown();
+        doneLatch.await();
         executorService.shutdown();
 
-
-        assertEquals(1, successCount.get(), "Chỉ duy nhất 1 request được phép đặt phòng thành công");
-        assertEquals(9, conflictCount.get(), "9 requests còn lại bắt buộc phải nhận lỗi xung đột phiên bản");
+        assertEquals(1, successCount.get(), "Chỉ duy nhất 1 request được phép đặt phòng cuối thành công");
+        assertEquals(29, conflictCount.get(), "29 requests còn lại bắt buộc nhận 409 ROOM_NOT_AVAILABLE");
         assertEquals(0, otherFailures.get(), "Không có lỗi bất thường nào khác xảy ra");
     }
 }
