@@ -160,6 +160,13 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error("RATE_LIMIT_EXCEEDED", ex.getMessage()));
     }
 
+    @ExceptionHandler(ServiceUnavailableException.class)
+    public ResponseEntity<ApiResponse<Object>> handleServiceUnavailableException(ServiceUnavailableException ex) {
+        return ResponseEntity
+                .status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(ApiResponse.error(ex.getErrorCode(), ex.getMessage()));
+    }
+
     @ExceptionHandler(ServerErrorException.class)
     public ResponseEntity<ApiResponse<Object>> handleServerErrorException(ServerErrorException ex) {
         String traceId = TraceIdHolder.currentOrGenerate();
