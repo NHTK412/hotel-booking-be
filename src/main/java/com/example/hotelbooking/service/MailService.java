@@ -22,7 +22,8 @@ public class MailService {
             mailSender.send(message);
 
         } catch (Exception e) {
-            e.printStackTrace();
+            org.slf4j.LoggerFactory.getLogger(MailService.class)
+                    .error("Lỗi khi gửi email tới {}: {}", to, e.getMessage());
             // Handle exception
         }
 
