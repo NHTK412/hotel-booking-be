@@ -52,4 +52,7 @@ public class BookingRequestDTO {
     @Positive(message = "Mã loại phòng phải lớn hơn 0")
     @Schema(description = "ID loại phòng cần đặt", example = "1")
     private Long roomTypeId;
+
+    @Schema(description = "Mã voucher khuyến mãi (tùy chọn, tối đa 1 mã/đơn)", example = "SUMMER2026")
+    private String voucherCode;
 }

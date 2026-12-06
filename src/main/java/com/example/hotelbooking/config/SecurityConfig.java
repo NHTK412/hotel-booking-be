@@ -108,7 +108,8 @@ public class SecurityConfig {
                                                 "/room-types/accommodations/{accommodationId}",
                                                 "/room-types/{roomTypeId}",
                                                 "/room-types/{roomTypeId}/rooms",
-                                                "/reviews")
+                                                "/reviews",
+                                                "/vouchers")
                                 .permitAll()
                                 .anyRequest().authenticated());
 

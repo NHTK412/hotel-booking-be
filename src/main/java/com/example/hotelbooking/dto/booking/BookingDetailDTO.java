@@ -1,6 +1,6 @@
 package com.example.hotelbooking.dto.booking;
 
-import java.time.LocalDate;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 import lombok.Builder;
@@ -19,8 +19,6 @@ public class BookingDetailDTO {
     private String customerEmail;
 
     // booking dates
-    // private LocalDate checkInDate;
-    // private LocalDate checkOutDate;
     private LocalDateTime checkInAt;
     private LocalDateTime checkOutAt;
 
@@ -28,6 +26,10 @@ public class BookingDetailDTO {
     private Double originalPrice;
     private Double discountedPrice;
     private Double finalPrice;
+
+    // voucher info (optional)
+    private String voucherCode;
+    private BigDecimal voucherDiscountAmount;
 
     // booking status
     private String status;

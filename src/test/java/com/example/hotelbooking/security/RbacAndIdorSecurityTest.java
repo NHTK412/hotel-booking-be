@@ -118,6 +118,8 @@ class RbacAndIdorSecurityTest {
 
     @InjectMocks
     private DeviceService deviceService;
+    @Mock
+    private com.example.hotelbooking.service.VoucherService voucherService;
 
     private UserController userController;
     private AccommodationController accommodationController;
@@ -138,7 +140,8 @@ class RbacAndIdorSecurityTest {
         roomTypeService = new RoomTypeService(
                 roomTypeRepository, userAuthProviderRepository, accommodationRepository, fileUploadService);
         bookingService = new BookingService(
-                bookingRepository, roomTypeRepository, roomRepository, userRepository, userAuthProviderRepository, fcmService);
+                bookingRepository, roomTypeRepository, roomRepository, userRepository, userAuthProviderRepository,
+                fcmService, voucherService);
 
         hotel = new Accommodation();
         hotel.setAccommodationId(10L);
