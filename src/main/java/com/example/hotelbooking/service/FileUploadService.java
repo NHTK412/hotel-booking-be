@@ -27,6 +27,7 @@ import com.example.hotelbooking.storage.StorageService;
 
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 
 @Service
 @RequiredArgsConstructor
@@ -153,6 +154,7 @@ public class FileUploadService {
      * quá 24 giờ VÀ đã kiểm tra không còn bất kỳ bản ghi nào trong DB tham chiếu tới.
      */
     @Scheduled(fixedDelay = 3600000)
+    @SchedulerLock(name = "cleanupOrphanMediaAssets", lockAtMostFor = "15m", lockAtLeastFor = "1m")
     @Transactional
     public void cleanupOrphanMediaAssets() {
         LocalDateTime threshold = LocalDateTime.now().minusHours(24);

@@ -460,6 +460,9 @@ public class RoomTypeService {
                     .toList();
             return roomTypes.stream().map(this::mapToRoomTypeSummaryDTO).toList();
         } else {
+            if (managedAccommodationIds.isEmpty()) {
+                return List.of();
+            }
             List<RoomType> roomTypes = roomTypeRepository
                     .findByAccommodation_AccommodationIdInAndIsDeleted(managedAccommodationIds, filterDeleted, pageable)
                     .toList();

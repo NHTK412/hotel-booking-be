@@ -40,12 +40,16 @@ import com.example.hotelbooking.repository.RoomTypeRepository;
 import com.example.hotelbooking.repository.UserAuthProviderRepository;
 import com.example.hotelbooking.repository.UserRepository;
 import com.example.hotelbooking.security.AccommodationAccessValidator;
+import com.example.hotelbooking.util.BookingPolicyConstants;
 import com.google.firebase.messaging.FirebaseMessagingException;
+
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 
 @Service
 @Transactional
 public class BookingService {
 
+        private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(BookingService.class);
         public static final boolean ALLOW_OVERBOOKING = false;
 
         private final BookingRepository bookingRepository;
@@ -80,15 +84,31 @@ public class BookingService {
                 if (bookingRequestDTO.getCheckInDate() == null || bookingRequestDTO.getCheckOutDate() == null) {
                         throw new BadRequestException("Check-in and check-out dates are required");
                 }
-                if (bookingRequestDTO.getCheckInDate().isBefore(LocalDate.now())) {
+                LocalDate today = LocalDate.now(BookingPolicyConstants.SYSTEM_ZONE_ID);
+                if (bookingRequestDTO.getCheckInDate().isBefore(today)) {
                         throw new BadRequestException("Check-in date cannot be in the past");
+                }
+                if (bookingRequestDTO.getCheckInDate().isAfter(today.plusDays(BookingPolicyConstants.MAX_ADVANCE_BOOKING_DAYS))) {
+                        throw new BadRequestException("Ngày nhận phòng không được đặt trước quá "
+                                        + BookingPolicyConstants.MAX_ADVANCE_BOOKING_DAYS + " ngày.");
                 }
                 if (!bookingRequestDTO.getCheckOutDate().isAfter(bookingRequestDTO.getCheckInDate())) {
                         throw new BadRequestException("Check-out date must be after check-in date");
                 }
 
-                final LocalDateTime checkInAt = bookingRequestDTO.getCheckInDate().atTime(14, 0);
-                final LocalDateTime checkOutAt = bookingRequestDTO.getCheckOutDate().atTime(12, 0);
+                long numOfNightsLong = bookingRequestDTO.getCheckOutDate().toEpochDay()
+                                - bookingRequestDTO.getCheckInDate().toEpochDay();
+                if (numOfNightsLong < BookingPolicyConstants.MIN_BOOKING_NIGHTS
+                                || numOfNightsLong > BookingPolicyConstants.MAX_BOOKING_NIGHTS) {
+                        throw new BadRequestException("Số đêm đặt phòng phải từ "
+                                        + BookingPolicyConstants.MIN_BOOKING_NIGHTS + " đến "
+                                        + BookingPolicyConstants.MAX_BOOKING_NIGHTS + " đêm.");
+                }
+
+                final LocalDateTime checkInAt = bookingRequestDTO.getCheckInDate()
+                                .atTime(BookingPolicyConstants.STANDARD_CHECKIN_HOUR, 0);
+                final LocalDateTime checkOutAt = bookingRequestDTO.getCheckOutDate()
+                                .atTime(BookingPolicyConstants.STANDARD_CHECKOUT_HOUR, 0);
 
                 final Room lockedRoom = roomRepository
                                 .findFirstAvailableRoomForUpdateSkipLocked(
@@ -146,7 +166,8 @@ public class BookingService {
                 Double finalPrice = booking.getOriginalPrice() - (booking.getOriginalPrice() * discount / 100);
                 booking.setFinalPrice(finalPrice);
                 booking.setStatus(BookingStatusEnum.WAITING_FOR_PAYMENT);
-                booking.setExpiredAt(LocalDateTime.now().plusMinutes(3));
+                booking.setExpiredAt(LocalDateTime.now(BookingPolicyConstants.SYSTEM_ZONE_ID)
+                                .plusMinutes(BookingPolicyConstants.BOOKING_HOLD_TIMEOUT_MINUTES));
 
                 bookingRepository.save(booking);
 
@@ -363,6 +384,9 @@ public class BookingService {
 
                 List<Long> managedAccommodationIds = AccommodationAccessValidator.getActiveStaffAccommodationIds(userAuthProvider)
                                 .stream().toList();
+                if (managedAccommodationIds.isEmpty()) {
+                        return List.of();
+                }
 
                 Pageable pageable = PageRequest.of(page, size);
                 Page<Booking> bookingsPage;
@@ -425,12 +449,12 @@ public class BookingService {
 
                 requireOperationalAccess(userAuthProvider, accommodationId);
 
-                LocalDateTime todayStart = LocalDate.now().atStartOfDay();
+                LocalDateTime todayStart = LocalDate.now(BookingPolicyConstants.SYSTEM_ZONE_ID).atStartOfDay();
                 LocalDateTime todayEnd = todayStart.plusDays(1);
 
                 return bookingRepository.countGuestsInPeriod(
                                 accommodationId,
-                                BookingStatusEnum.PENDING,
+                                BookingStatusEnum.CHECKED_IN,
                                 todayStart,
                                 todayEnd);
         }
@@ -615,11 +639,12 @@ public class BookingService {
         }
 
         @Scheduled(fixedDelay = 60000)
+        @SchedulerLock(name = "expirePendingBookings", lockAtMostFor = "2m", lockAtLeastFor = "10s")
         @Transactional
         public void expirePendingBookings() {
                 List<Booking> expiredBookings = bookingRepository
                                 .findByStatusAndExpiredAtBefore(BookingStatusEnum.WAITING_FOR_PAYMENT,
-                                                LocalDateTime.now());
+                                                LocalDateTime.now(BookingPolicyConstants.SYSTEM_ZONE_ID));
 
                 for (Booking booking : expiredBookings) {
                         booking.setStatus(BookingStatusEnum.CANCELED);
@@ -628,22 +653,32 @@ public class BookingService {
                 bookingRepository.saveAll(expiredBookings);
         }
 
-        @Scheduled(cron = "0 0 8 * * ?")
+        @Scheduled(cron = "0 0 8 * * ?", zone = BookingPolicyConstants.SYSTEM_TIMEZONE)
+        @SchedulerLock(name = "notificationForTodayCheckIns", lockAtMostFor = "15m", lockAtLeastFor = "1m")
         @Transactional
         public void notificationForTodayCheckIns() throws FirebaseMessagingException {
-                LocalDateTime todayStart = LocalDate.now().atStartOfDay();
+                LocalDateTime todayStart = LocalDate.now(BookingPolicyConstants.SYSTEM_ZONE_ID).atStartOfDay();
+                LocalDateTime todayEnd = todayStart.plusDays(1);
 
-                List<Booking> todayCheckIns = bookingRepository.findByStatusAndCheckInAtBefore(
-                                BookingStatusEnum.PENDING, todayStart);
+                List<Booking> todayCheckIns = bookingRepository
+                                .findByStatusInAndCheckInAtGreaterThanEqualAndCheckInAtLessThan(
+                                                List.of(BookingStatusEnum.PENDING), todayStart, todayEnd);
 
                 for (Booking booking : todayCheckIns) {
-                        if (booking.getUser().getDevices() != null && !booking.getUser().getDevices().isEmpty()) {
-                                fcmService.sendNotification(
-                                                "Reminder: Upcoming Check-in Today",
-                                                "Dear " + booking.getCustomerName() + ", your check-in for booking ID "
-                                                                + booking.getBookingId()
-                                                                + " is scheduled for today. Please be prepared!",
-                                                booking.getUser().getDevices().getLast().getFcmToken());
+                        if (booking.getUser() != null && booking.getUser().getDevices() != null
+                                        && !booking.getUser().getDevices().isEmpty()) {
+                                try {
+                                        fcmService.sendNotification(
+                                                        "Reminder: Upcoming Check-in Today",
+                                                        "Dear " + booking.getCustomerName()
+                                                                        + ", your check-in for booking ID "
+                                                                        + booking.getBookingId()
+                                                                        + " is scheduled for today. Please be prepared!",
+                                                        booking.getUser().getDevices().getLast().getFcmToken());
+                                } catch (Exception ex) {
+                                        log.error("Không thể gửi thông báo nhắc Check-in cho booking {}: {}",
+                                                        booking.getBookingId(), ex.getMessage());
+                                }
                         }
                 }
         }
