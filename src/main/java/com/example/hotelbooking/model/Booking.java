@@ -72,11 +72,11 @@ public class Booking extends BaseEntity {
     @Column(name = "customerEmail", nullable = false)
     private String customerEmail;
 
-    @ManyToOne
+    @ManyToOne(fetch = jakarta.persistence.FetchType.LAZY)
     @JoinColumn(name = "userId", nullable = false)
     private User user;
 
-    @ManyToOne
+    @ManyToOne(fetch = jakarta.persistence.FetchType.LAZY)
     @JoinColumn(name = "roomId", nullable = false)
     private Room room;
 

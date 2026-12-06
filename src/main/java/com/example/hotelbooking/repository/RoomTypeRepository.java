@@ -1,6 +1,7 @@
 package com.example.hotelbooking.repository;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -20,7 +21,12 @@ public interface RoomTypeRepository extends JpaRepository<RoomType, Long> {
             JOIN rt.rooms r
             JOIN a.location l
             WHERE
-                l.locationId = :locationId
+                (:locationId IS NULL OR l.locationId = :locationId)
+                AND rt.isDeleted = false
+                AND rt.status = com.example.hotelbooking.enums.StatusEnum.ACTIVE
+                AND a.isDeleted = false
+                AND r.isDeleted = false
+                AND r.status = com.example.hotelbooking.enums.StatusEnum.ACTIVE
                 AND (:capacity IS NULL OR rt.capacity >= :capacity)
                 AND (:bedroom IS NULL OR rt.bedroom >= :bedroom)
                 AND (
@@ -28,7 +34,11 @@ public interface RoomTypeRepository extends JpaRepository<RoomType, Long> {
                         SELECT 1
                         FROM Booking b
                         WHERE b.room = r
-                            AND b.status != com.example.hotelbooking.enums.BookingStatusEnum.CANCELED
+                            AND b.status IN (
+                                com.example.hotelbooking.enums.BookingStatusEnum.WAITING_FOR_PAYMENT,
+                                com.example.hotelbooking.enums.BookingStatusEnum.CONFIRMED,
+                                com.example.hotelbooking.enums.BookingStatusEnum.CHECKED_IN
+                            )
                             AND NOT (
                                 b.checkOutAt <= :checkInAt
                                 OR b.checkInAt >= :checkOutAt
@@ -45,4 +55,10 @@ public interface RoomTypeRepository extends JpaRepository<RoomType, Long> {
             Pageable pageable);
 
     Page<RoomType> findByAccommodation_AccommodationIdAndIsDeletedFalse(Long accommodationId, Pageable pageable);
+
+    Page<RoomType> findByAccommodation_AccommodationIdInAndIsDeletedFalse(List<Long> accommodationIds, Pageable pageable);
+
+    Page<RoomType> findByAccommodation_AccommodationIdAndIsDeleted(Long accommodationId, Boolean isDeleted, Pageable pageable);
+
+    Page<RoomType> findByAccommodation_AccommodationIdInAndIsDeleted(List<Long> accommodationIds, Boolean isDeleted, Pageable pageable);
 }

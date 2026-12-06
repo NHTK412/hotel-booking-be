@@ -1,7 +1,9 @@
 package com.example.hotelbooking.security.jwt;
 
+import java.nio.charset.StandardCharsets;
 import java.security.Key;
 import java.util.Date;
+import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -26,19 +28,31 @@ public class JwtUtil {
     private Long refreshTokenExpirationMs;
 
     public String generateToken(String email, UserRoleEnum role) {
-        Key key = Keys.hmacShaKeyFor(secretKey.getBytes());
+        return generateToken(email, role, null, "default");
+    }
 
-        return Jwts.builder()
+    public String generateToken(String email, UserRoleEnum role, Long userId, String deviceId) {
+        Key key = Keys.hmacShaKeyFor(secretKey.getBytes(StandardCharsets.UTF_8));
+        long now = System.currentTimeMillis();
+        String safeDevice = (deviceId == null || deviceId.isBlank()) ? "default" : deviceId.trim();
+
+        var builder = Jwts.builder()
+                .setId(UUID.randomUUID().toString())
                 .setSubject(email)
-                .claim("role", role)
-                .setIssuedAt(new Date())
-                .setExpiration(new Date(System.currentTimeMillis() + expirationMs))
-                .signWith(key, SignatureAlgorithm.HS256)
-                .compact();
+                .claim("role", role.name())
+                .claim("deviceId", safeDevice)
+                .setIssuedAt(new Date(now))
+                .setExpiration(new Date(now + expirationMs));
+
+        if (userId != null) {
+            builder.claim("uid", userId);
+        }
+
+        return builder.signWith(key, SignatureAlgorithm.HS256).compact();
     }
 
     public Claims extractClaims(String token) {
-        Key key = Keys.hmacShaKeyFor(secretKey.getBytes());
+        Key key = Keys.hmacShaKeyFor(secretKey.getBytes(StandardCharsets.UTF_8));
         return Jwts.parserBuilder()
                 .setSigningKey(key)
                 .build()
@@ -61,6 +75,29 @@ public class JwtUtil {
 
     public String getProviderId(String token) {
         return extractClaims(token).getSubject();
+    }
+
+    public String getJti(String token) {
+        return extractClaims(token).getId();
+    }
+
+    public String getDeviceId(String token) {
+        Object dev = extractClaims(token).get("deviceId");
+        return dev != null ? dev.toString() : "default";
+    }
+
+    public long getIssuedAtMs(String token) {
+        Date iat = extractClaims(token).getIssuedAt();
+        return iat != null ? iat.getTime() : 0L;
+    }
+
+    public long getRemainingValidityMs(String token) {
+        try {
+            Date exp = extractClaims(token).getExpiration();
+            return Math.max(0L, exp.getTime() - System.currentTimeMillis());
+        } catch (Exception e) {
+            return 0L;
+        }
     }
 
     public UserRoleEnum getRole(String token) {

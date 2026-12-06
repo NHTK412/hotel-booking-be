@@ -38,15 +38,27 @@ public class Review extends BaseEntity {
     @Column(name = "comment", length = 2000)
     private String comment;
 
-    @ManyToOne
+    @ManyToOne(fetch = jakarta.persistence.FetchType.LAZY)
     @JoinColumn(name = "userId", nullable = false)
     private User user;
 
-    @OneToOne
+    @OneToOne(fetch = jakarta.persistence.FetchType.LAZY)
     @JoinColumn(name = "bookingId", nullable = false)
     private Booking booking;
 
-    @ManyToOne
+    @ManyToOne(fetch = jakarta.persistence.FetchType.LAZY)
     @JoinColumn(name = "roomtypeId", nullable = false)
     private RoomType roomType;
+
+    @Column(name = "is_hidden", nullable = false)
+    private Boolean isHidden = false;
+
+    @Column(name = "moderation_reason", length = 500)
+    private String moderationReason;
+
+    @Column(name = "moderated_by")
+    private Long moderatedBy;
+
+    @Column(name = "moderated_at")
+    private java.time.LocalDateTime moderatedAt;
 }

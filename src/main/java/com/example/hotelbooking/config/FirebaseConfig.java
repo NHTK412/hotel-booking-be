@@ -2,7 +2,11 @@ package com.example.hotelbooking.config;
 
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 
@@ -15,24 +19,39 @@ import jakarta.annotation.PostConstruct;
 @Configuration
 public class FirebaseConfig {
 
-    @Value("${firebase.service-account-key-path}")
+    private static final Logger log = LoggerFactory.getLogger(FirebaseConfig.class);
+
+    @Value("${firebase.enabled:true}")
+    private boolean firebaseEnabled;
+
+    @Value("${firebase.service-account-key-path:}")
     private String serviceAccountKeyPath;
 
-    @PostConstruct // Nghĩa là phương thức này sẽ được gọi sau khi bean được khởi tạo
+    @PostConstruct
     public void init() throws IOException {
-        // Đường dẫn tới file JSON chứa thông tin xác thực của Firebase
-        // FileInputStream serviceAccount = new FileInputStream(
-        // "D:/Programming_Language/Java/Project_LTTBDT_UTH/hotelbooking/booking-hotel-app-43981-firebase-adminsdk-fbsvc-c91a1a3701.json");
+        if (!firebaseEnabled) {
+            log.info("Firebase Admin SDK is disabled via configuration (firebase.enabled=false).");
+            return;
+        }
+        if (serviceAccountKeyPath == null || serviceAccountKeyPath.isBlank()) {
+            log.warn("Firebase service account path is empty; skipping FirebaseApp initialization.");
+            return;
+        }
+        Path path = Path.of(serviceAccountKeyPath);
+        if (!Files.exists(path)) {
+            log.warn("Firebase service account file not found at '{}'; skipping FirebaseApp initialization.", path);
+            return;
+        }
 
-        FileInputStream serviceAccount = new FileInputStream(serviceAccountKeyPath);
+        try (FileInputStream serviceAccount = new FileInputStream(path.toFile())) {
+            FirebaseOptions options = FirebaseOptions.builder()
+                    .setCredentials(GoogleCredentials.fromStream(serviceAccount))
+                    .build();
 
-        FirebaseOptions options = new FirebaseOptions.Builder()
-                .setCredentials(GoogleCredentials.fromStream(serviceAccount))
-                .build();
-
-        if (FirebaseApp.getApps().isEmpty()) {
-            FirebaseApp.initializeApp(options);
+            if (FirebaseApp.getApps().isEmpty()) {
+                FirebaseApp.initializeApp(options);
+                log.info("FirebaseApp initialized successfully.");
+            }
         }
     }
-
 }

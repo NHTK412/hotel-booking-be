@@ -152,7 +152,7 @@ class BookingServiceTest {
     class CreateBookingTests {
 
         @Test
-        @DisplayName("Đặt phòng thành công: Tính đúng giá gốc, chiết khấu, giá cuối và lưu trạng thái WAITING_FOR_PAYMENT")
+        @DisplayName("Đặt phòng thành công: Khóa phòng bằng Pessimistic Lock, tính đúng giá và lưu trạng thái WAITING_FOR_PAYMENT")
         void testCreateBooking_Success() {
             BookingRequestDTO requestDTO = BookingRequestDTO.builder()
                     .roomTypeId(5L)
@@ -163,10 +163,10 @@ class BookingServiceTest {
                     .checkOutDate(LocalDate.now().plusDays(4)) // 2 nights
                     .build();
 
-            when(roomRepository.findRoomAvailableByRoomTypeId(any(), any(), any()))
-                    .thenReturn(List.of(mockRoom));
-            when(roomRepository.findByIdWithOptimisticLock(501L))
+            when(roomRepository.findFirstAvailableRoomForUpdateSkipLocked(any(), any(), any()))
                     .thenReturn(Optional.of(mockRoom));
+            when(bookingRepository.existsOverlappingBooking(any(), any(), any()))
+                    .thenReturn(false);
             when(userAuthProviderRepository.findByProviderUserId("customer@gmail.com"))
                     .thenReturn(Optional.of(customerAuthProvider));
 
@@ -220,8 +220,8 @@ class BookingServiceTest {
         }
 
         @Test
-        @DisplayName("Đặt phòng thất bại khi hết phòng trống cho loại phòng và khung thời gian đã chọn")
-        void testCreateBooking_NoRoomsAvailable_ThrowsNotFoundException() {
+        @DisplayName("Đặt phòng thất bại khi hết phòng trống -> ném ConflictException (409 ROOM_NOT_AVAILABLE)")
+        void testCreateBooking_NoRoomsAvailable_ThrowsConflictException() {
             BookingRequestDTO requestDTO = BookingRequestDTO.builder()
                     .roomTypeId(5L)
                     .customerName("Customer A")
@@ -231,14 +231,15 @@ class BookingServiceTest {
                     .checkOutDate(LocalDate.now().plusDays(4))
                     .build();
 
-            when(roomRepository.findRoomAvailableByRoomTypeId(any(), any(), any()))
-                    .thenReturn(Collections.emptyList());
+            when(roomRepository.findFirstAvailableRoomForUpdateSkipLocked(any(), any(), any()))
+                    .thenReturn(Optional.empty());
+            when(roomTypeRepository.findById(5L)).thenReturn(Optional.of(mockRoomType));
 
-            NotFoundException ex = assertThrows(NotFoundException.class, () -> {
+            ConflictException ex = assertThrows(ConflictException.class, () -> {
                 bookingService.createBooking("customer@gmail.com", requestDTO);
             });
 
-            assertEquals("No available rooms for the selected room type and dates", ex.getMessage());
+            assertEquals("ROOM_NOT_AVAILABLE", ex.getErrorCode());
         }
     }
 
@@ -318,8 +319,9 @@ class BookingServiceTest {
         }
 
         @Test
-        @DisplayName("Chủ khách sạn (Host) cập nhật trạng thái đơn đặt phòng thành công")
+        @DisplayName("Chủ khách sạn (Host) cập nhật trạng thái đơn đặt phòng hợp lệ (CONFIRMED -> CHECKED_IN) thành công")
         void testUpdateBookingStatusByHost_Success() {
+            mockBooking.setStatus(BookingStatusEnum.CONFIRMED);
             when(userAuthProviderRepository.findByProviderUserId("host@hotel.com"))
                     .thenReturn(Optional.of(hostAuthProvider));
             when(bookingRepository.findById(1001L))

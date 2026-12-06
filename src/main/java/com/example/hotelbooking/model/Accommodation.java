@@ -40,6 +40,22 @@ public class Accommodation extends BaseEntity {
     @Column(name = "accommodationId")
     private Long accommodationId;
 
+    @Column(name = "isDeleted", nullable = false)
+    private Boolean isDeleted = false;
+
+    @Column(name = "deleted_at")
+    private java.time.LocalDateTime deletedAt;
+
+    @Column(name = "deleted_by")
+    private Long deletedBy;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "approval_status", nullable = false, columnDefinition = "ENUM('PENDING','APPROVED','REJECTED','SUSPENDED')")
+    private com.example.hotelbooking.enums.ApprovalStatusEnum approvalStatus = com.example.hotelbooking.enums.ApprovalStatusEnum.APPROVED;
+
+    @Column(name = "approval_reason", length = 500)
+    private String approvalReason;
+
     @Column(name = "accommodationName", nullable = false)
     private String accommodationName;
 
@@ -83,7 +99,7 @@ public class Accommodation extends BaseEntity {
     @Column(name = "geohash", length = 12)
     private String geohash;
 
-    @ManyToOne
+    @ManyToOne(fetch = jakarta.persistence.FetchType.LAZY)
     @JoinColumn(name = "locationId", nullable = false)
     private Location location;
 }

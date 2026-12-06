@@ -1,16 +1,18 @@
 package com.example.hotelbooking.enums;
 
 public enum BookingStatusEnum {
-
-    // Chờ thanh toán
+    // Chờ thanh toán (giữ phòng tối đa 15 phút)
     WAITING_FOR_PAYMENT,
-    // chờ nhận phòng
-    PENDING,
-    // đã nhận phòng
+    // Đã thanh toán & xác nhận đặt phòng
+    CONFIRMED,
+    // Đã nhận phòng
     CHECKED_IN,
-    // đã trả phòng
+    // Đã trả phòng
     CHECKED_OUT,
-    // đã hủy
-    CANCELED
-
+    // Hết hạn giữ chỗ chưa thanh toán
+    EXPIRED,
+    // Đã hủy
+    CANCELED,
+    // Khách không đến nhận phòng
+    NO_SHOW
 }

@@ -3,8 +3,12 @@ package com.example.hotelbooking.dto.roomtype;
 import java.util.List;
 
 import com.example.hotelbooking.enums.AmenityEnum;
+import com.example.hotelbooking.enums.StatusEnum;
+import com.fasterxml.jackson.annotation.JsonAlias;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -28,13 +32,18 @@ public class RoomTypeRequestDTO {
     @Schema(description = "Tên hạng phòng", example = "Deluxe Ocean View")
     private String name;
 
+    @Schema(description = "Trạng thái hoạt động của loại phòng (ACTIVE: hoạt động, INACTIVE: tạm ngưng nhận khách)", example = "ACTIVE")
+    private StatusEnum status;
+
     @NotNull(message = "Giá phòng không được để trống")
     @Positive(message = "Giá phòng phải lớn hơn 0")
     @Schema(description = "Giá gốc 1 đêm (VNĐ)", example = "1500000.0")
     private Double price;
 
-    @PositiveOrZero(message = "Giảm giá phải lớn hơn hoặc bằng 0")
-    @Schema(description = "Số tiền giảm giá (VNĐ)", example = "200000.0")
+    @DecimalMin(value = "0.0", message = "Giảm giá phải từ 0% trở lên")
+    @DecimalMax(value = "100.0", message = "Giảm giá tối đa là 100%")
+    @JsonAlias("discountPercent")
+    @Schema(description = "Phần trăm giảm giá (0 - 100%)", example = "10.0")
     private Double discount;
 
     @Schema(description = "Danh sách link ảnh preview phòng")

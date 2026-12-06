@@ -34,9 +34,15 @@ build/
 
 
 src/main/resources/application.properties
-
-booking-hotel-app-43981-firebase-adminsdk-fbsvc-c91a1a3701.json
-
+*firebase-adminsdk*.json
+secrets/
 .env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.pem
+*.key
 logs/
 *.log
+docs

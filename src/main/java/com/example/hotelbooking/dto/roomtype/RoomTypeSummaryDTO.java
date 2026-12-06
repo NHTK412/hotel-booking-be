@@ -1,5 +1,7 @@
 package com.example.hotelbooking.dto.roomtype;
 
+import com.example.hotelbooking.enums.StatusEnum;
+
 import lombok.Builder;
 import lombok.Getter;
 import lombok.Setter;
@@ -16,7 +18,11 @@ public class RoomTypeSummaryDTO {
     private Double discount;
     private String image;
 
-    // Thêm ịa địa chỉ phòng
+    // Thêm địa chỉ phòng
     private String address;
 
+    private Long accommodationId;
+    private String accommodationName;
+    private StatusEnum status;
+    private Boolean isDeleted;
 }

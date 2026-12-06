@@ -3,6 +3,7 @@ package com.example.hotelbooking.dto.roomtype;
 import java.util.List;
 
 import com.example.hotelbooking.enums.AmenityEnum;
+import com.example.hotelbooking.enums.StatusEnum;
 
 import lombok.Builder;
 import lombok.Getter;
@@ -20,8 +21,11 @@ public class RoomTypeDetailDTO {
     private List<String> imagesPreview;
     private String image;
     private List<AmenityEnum> amenities;
+    private String location;
     private String localtion;
     private Integer capacity;
     private Integer bedroom;
     private String description;
+    private StatusEnum status;
+    private Boolean isDeleted;
 }

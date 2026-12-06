@@ -1,7 +1,9 @@
 package com.example.hotelbooking.config;
 
+import java.util.Arrays;
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -27,6 +29,9 @@ public class SecurityConfig {
                 return new BCryptPasswordEncoder();
         }
 
+        @Value("${cors.allowed-origins:http://localhost:5173,http://localhost:3000}")
+        private String allowedOriginsProp;
+
         private final CustomAuthenticationEntryPoint authenticationEntryPoint;
         private final CustomAccessDeniedHandler accessDeniedHandler;
         private final JwtAuthFilter jwtAuthFilter;
@@ -43,9 +48,14 @@ public class SecurityConfig {
         @Bean
         public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
 
+                List<String> allowedOrigins = Arrays.stream(allowedOriginsProp.split(","))
+                                .map(String::trim)
+                                .filter(s -> !s.isEmpty())
+                                .toList();
+
                 http.cors(cors -> cors.configurationSource(request -> {
                         CorsConfiguration corsConfiguration = new CorsConfiguration();
-                        corsConfiguration.setAllowedOrigins(List.of("*"));
+                        corsConfiguration.setAllowedOrigins(allowedOrigins);
                         corsConfiguration.setAllowedMethods(List.of(
                                         "GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"));
                         corsConfiguration.setAllowedHeaders(List.of(
@@ -55,9 +65,12 @@ public class SecurityConfig {
                                         "Cache-Control",
                                         "X-Requested-With",
                                         "X-Client-Version",
+                                        "X-Client-Platform",
+                                        "X-Device-Id",
+                                        "X-Trace-Id",
                                         "X-Refresh-Token"));
-                        corsConfiguration.setExposedHeaders(List.of("Authorization"));
-                        corsConfiguration.setAllowCredentials(null);
+                        corsConfiguration.setExposedHeaders(List.of("Authorization", "X-Trace-Id", "Retry-After"));
+                        corsConfiguration.setAllowCredentials(true);
                         return corsConfiguration;
                 }));
 
@@ -67,22 +80,39 @@ public class SecurityConfig {
                                 session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
 
                 http.authorizeHttpRequests(auth -> auth
+                                .requestMatchers("/auth/logout-all").authenticated()
                                 .requestMatchers(
                                                 "/auth/**",
+                                                "/actuator/health",
+                                                "/actuator/health/**",
                                                 "/swagger-ui/**",
                                                 "/swagger-ui.html",
                                                 "/v3/api-docs/**",
-                                                "/images/**",
+                                                "/images/**")
+                                .permitAll()
+                                .requestMatchers("/actuator/**").hasRole("ADMIN")
+                                .requestMatchers(org.springframework.http.HttpMethod.POST,
+                                                "/zalopay/callback",
+                                                "/payments/zalopay/callback")
+                                .permitAll()
+                                .requestMatchers(
+                                                "/accommodations/my",
+                                                "/accommodations/favorite",
+                                                "/accommodations/favorite/**",
+                                                "/room-types/host")
+                                .authenticated()
+                                .requestMatchers(org.springframework.http.HttpMethod.GET,
                                                 "/locations/**",
-                                                "/room-types/**",
+                                                "/accommodations",
                                                 "/accommodations/search",
                                                 "/accommodations/nearby",
-                                                "/zalopay/callback")
-                                .permitAll()
-                                .requestMatchers(org.springframework.http.HttpMethod.GET,
-                                                "/accommodations",
                                                 "/accommodations/{accommodationId}",
-                                                "/reviews")
+                                                "/room-types/search",
+                                                "/room-types/accommodations/{accommodationId}",
+                                                "/room-types/{roomTypeId}",
+                                                "/room-types/{roomTypeId}/rooms",
+                                                "/reviews",
+                                                "/vouchers")
                                 .permitAll()
                                 .anyRequest().authenticated());
 

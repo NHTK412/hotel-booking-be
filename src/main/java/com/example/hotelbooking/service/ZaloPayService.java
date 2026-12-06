@@ -1,227 +1,220 @@
 package com.example.hotelbooking.service;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.text.SimpleDateFormat;
-import java.util.ArrayList;
+import java.time.LocalDateTime;
 import java.util.Date;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Random;
+import java.util.Optional;
+import java.util.UUID;
 
-import org.apache.http.NameValuePair;
-import org.apache.http.client.entity.UrlEncodedFormEntity;
-import org.apache.http.client.methods.CloseableHttpResponse;
-import org.apache.http.client.methods.HttpPost;
-import org.apache.http.impl.client.CloseableHttpClient;
-import org.apache.http.impl.client.HttpClients;
-import org.apache.http.message.BasicNameValuePair;
 import org.json.JSONObject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-import com.example.hotelbooking.config.ZaloPayProperties;
 import com.example.hotelbooking.dto.zalopay.CreateOrderRequest;
 import com.example.hotelbooking.dto.zalopay.ZaloPayResponseDTO;
 import com.example.hotelbooking.enums.BookingStatusEnum;
 import com.example.hotelbooking.enums.PaymentStatusEnum;
 import com.example.hotelbooking.enums.ProviderEnum;
+import com.example.hotelbooking.event.LatePaymentDetectedEvent;
+import com.example.hotelbooking.event.PaymentSucceededEvent;
+import com.example.hotelbooking.exception.AccessDeniedException;
 import com.example.hotelbooking.exception.ConflictException;
 import com.example.hotelbooking.exception.NotFoundException;
 import com.example.hotelbooking.model.Booking;
 import com.example.hotelbooking.model.Payment;
+import com.example.hotelbooking.payment.PaymentGatewayAdapter;
+import com.example.hotelbooking.payment.PaymentGatewayAdapter.CreateOrderCommand;
+import com.example.hotelbooking.payment.PaymentGatewayFactory;
 import com.example.hotelbooking.repository.BookingRepository;
 import com.example.hotelbooking.repository.PaymentRepository;
-import com.example.hotelbooking.util.crypto.HMACUtil;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.example.hotelbooking.statemachine.BookingStateMachine;
+import com.example.hotelbooking.statemachine.PaymentStateMachine;
+import com.example.hotelbooking.util.BookingPolicyConstants;
 
-import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 
 /**
- * Service xử lý logic nghiệp vụ tích hợp thanh toán ZaloPay
+ * Service xử lý thanh toán theo Strategy Pattern, Idempotency và bảo vệ Late Webhook.
  */
 @Service
 @RequiredArgsConstructor
 public class ZaloPayService {
 
+    private static final Logger log = LoggerFactory.getLogger(ZaloPayService.class);
+    public static final int PAYMENT_IDEMPOTENCY_WINDOW_MINUTES = 60;
+
     private final BookingRepository bookingRepository;
     private final PaymentRepository paymentRepository;
-    private final MailService mailService;
-    private final ZaloPayProperties zaloPayProperties;
+    private final PaymentGatewayFactory paymentGatewayFactory;
+    private final RefundService refundService;
+    private final ApplicationEventPublisher eventPublisher;
 
     private String getAppTransId(Long bookingId) {
         String date = new SimpleDateFormat("yyMMdd").format(new Date());
-        int rand = new Random().nextInt(1000000);
-        return date + "_" + rand + "_" + bookingId;
+        String shortUuid = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        return date + "_" + shortUuid + "_" + bookingId;
     }
 
     @Transactional
-    public ZaloPayResponseDTO createOrder(String userId, CreateOrderRequest req) throws Exception {
+    public ZaloPayResponseDTO createOrder(Long currentUserId, String appUser, CreateOrderRequest req) {
 
-        System.err.println("BOOKING ID: " + req.getBookingId());
-
-        Booking b = bookingRepository.findById((req.getBookingId()))
+        Booking b = bookingRepository.findById(req.getBookingId())
                 .orElseThrow(() -> new NotFoundException("Booking not found"));
 
+        if (b.getUser() == null || currentUserId == null || !b.getUser().getId().equals(currentUserId)) {
+            throw new AccessDeniedException("Bạn không có quyền tạo giao dịch thanh toán cho đơn đặt phòng của người khác.");
+        }
+
         if (b.getStatus() != BookingStatusEnum.WAITING_FOR_PAYMENT) {
-            throw new ConflictException("Only bookings with status WAITING_FOR_PAYMENT can be paid via ZaloPay");
+            throw new ConflictException("INVALID_STATE_TRANSITION",
+                    "Only bookings with status WAITING_FOR_PAYMENT can be paid via ZaloPay");
+        }
+
+        LocalDateTime now = LocalDateTime.now(BookingPolicyConstants.SYSTEM_ZONE_ID);
+        if (b.getExpiredAt() != null && now.isAfter(b.getExpiredAt())) {
+            BookingStateMachine.validateTransition(b.getStatus(), BookingStatusEnum.EXPIRED);
+            b.setStatus(BookingStatusEnum.EXPIRED);
+            bookingRepository.save(b);
+            throw new ConflictException("BOOKING_EXPIRED", "Đơn đặt phòng đã hết thời gian giữ chỗ thanh toán.");
+        }
+
+        ProviderEnum provider = req.getProvider() != null ? req.getProvider() : ProviderEnum.ZALOPAY;
+
+        if (req.getIdempotencyKey() != null && !req.getIdempotencyKey().isBlank()) {
+            LocalDateTime windowStart = now.minusMinutes(PAYMENT_IDEMPOTENCY_WINDOW_MINUTES);
+            Optional<Payment> existingPayment = paymentRepository
+                    .findFirstByBooking_BookingIdAndIdempotencyKeyAndCreateAtAfterOrderByCreateAtDesc(
+                            b.getBookingId(), req.getIdempotencyKey().trim(), windowStart);
+            if (existingPayment.isPresent() && existingPayment.get().getOrderUrl() != null) {
+                Payment existing = existingPayment.get();
+                return ZaloPayResponseDTO.builder()
+                        .returnCode(1)
+                        .returnMessage("Idempotent order returned")
+                        .orderUrl(existing.getOrderUrl())
+                        .orderToken(existing.getProviderTransId())
+                        .build();
+            }
         }
 
         String appTransId = getAppTransId(req.getBookingId());
+        PaymentGatewayAdapter adapter = paymentGatewayFactory.getAdapter(provider);
+
+        long amountVnd = BigDecimal.valueOf(b.getFinalPrice()).setScale(0, RoundingMode.HALF_UP).longValue();
+        ZaloPayResponseDTO gatewayResponse = adapter.createOrder(new CreateOrderCommand(
+                b.getBookingId(),
+                appTransId,
+                appUser,
+                amountVnd,
+                req.getDescription()));
 
         Payment p = new Payment();
         p.setBooking(b);
-        p.setProvider(ProviderEnum.ZALOPAY);
+        p.setProvider(provider);
         p.setAmount(b.getFinalPrice());
         p.setStatus(PaymentStatusEnum.PENDING);
         p.setProviderTransId(appTransId);
+        p.setIdempotencyKey(req.getIdempotencyKey() != null ? req.getIdempotencyKey().trim() : null);
+        p.setOrderUrl(gatewayResponse.getOrderUrl());
         paymentRepository.save(p);
 
-        Map<String, Object> order = new HashMap<>();
-        order.put("app_id", zaloPayProperties.getAppId());
-        order.put("app_trans_id", appTransId);
-        order.put("app_user", userId);
-        order.put("amount", b.getFinalPrice().longValue());
-        order.put("app_time", System.currentTimeMillis());
-        order.put("bank_code", "zalopayapp");
-        order.put("description", req.getDescription());
-        order.put("item", "[]");
-
-        JSONObject embedData = new JSONObject();
-        embedData.put("redirecturl", zaloPayProperties.getRedirectUrl());
-        order.put("embed_data", embedData.toString());
-        order.put("callback_url", zaloPayProperties.getCallbackUrl());
-
-        String data = order.get("app_id") + "|" +
-                order.get("app_trans_id") + "|" +
-                order.get("app_user") + "|" +
-                order.get("amount") + "|" +
-                order.get("app_time") + "|" +
-                order.get("embed_data") + "|" +
-                order.get("item");
-
-        String mac = HMACUtil.HMacHexStringEncode(
-                HMACUtil.HMACSHA256,
-                zaloPayProperties.getKey1(),
-                data);
-
-        order.put("mac", mac);
-
-        System.err.println("MAC: " + mac);
-
-        CloseableHttpClient client = HttpClients.createDefault();
-        HttpPost post = new HttpPost(zaloPayProperties.getEndpoint());
-
-        List<NameValuePair> params = new ArrayList<>();
-        for (Map.Entry<String, Object> entry : order.entrySet()) {
-            params.add(new BasicNameValuePair(entry.getKey(), entry.getValue().toString()));
-        }
-
-        post.setEntity(new UrlEncodedFormEntity(params));
-
-        CloseableHttpResponse response = client.execute(post);
-        BufferedReader rd = new BufferedReader(new InputStreamReader(response.getEntity().getContent()));
-
-        StringBuilder resultJsonStr = new StringBuilder();
-        String line;
-
-        while ((line = rd.readLine()) != null) {
-            resultJsonStr.append(line);
-        }
-
-        ObjectMapper mapper = new ObjectMapper();
-        ZaloPayResponseDTO zaloPayResponse = mapper.readValue(resultJsonStr.toString(), ZaloPayResponseDTO.class);
-
-        System.err.println("ZaloPay Response: " + zaloPayResponse.getOrderUrl());
-
-        return zaloPayResponse;
+        return gatewayResponse;
     }
 
     @Transactional
-    public JSONObject handleCallback(String dataStr, String reqMac) throws Exception {
+    public JSONObject handleCallback(String dataStr, String reqMac) {
         JSONObject result = new JSONObject();
 
-        try {
-            String mac = HMACUtil.HMacHexStringEncode(
-                    HMACUtil.HMACSHA256,
-                    zaloPayProperties.getKey2(),
-                    dataStr);
+        PaymentGatewayAdapter adapter = paymentGatewayFactory.getAdapter(ProviderEnum.ZALOPAY);
+        if (!adapter.verifyCallbackMac(dataStr, reqMac)) {
+            log.warn("[SECURITY] Từ chối Webhook ZaloPay do chữ ký MAC không hợp lệ.");
+            result.put("return_code", -1);
+            result.put("return_message", "mac not equal");
+            return result;
+        }
 
-            if (!mac.equals(reqMac)) {
-                result.put("return_code", -1);
-                result.put("return_message", "mac not equal");
-                return result;
-            }
+        JSONObject data = new JSONObject(dataStr);
+        String appTransId = data.getString("app_trans_id");
+        long callbackAmount = data.getLong("amount");
+        long bookingId = Long.parseLong(appTransId.split("_")[2]);
 
-            JSONObject data = new JSONObject(dataStr);
-            String appTransId = data.getString("app_trans_id");
-            Long amount = data.getLong("amount");
-            String appUser = data.getString("app_user");
-            Long zapTransId = data.getLong("zp_trans_id");
+        Payment payment = paymentRepository.findByProviderAndProviderTransIdForUpdate(ProviderEnum.ZALOPAY, appTransId)
+                .orElseThrow(() -> new NotFoundException("Payment not found: " + appTransId));
 
-            Long bookingId = Long.parseLong(appTransId.split("_")[2]);
+        // 1. Idempotency: Duplicate IPN đã xử lý xong -> trả success ngay, không gửi trùng email
+        if (payment.getStatus() == PaymentStatusEnum.SUCCESS
+                || payment.getStatus() == PaymentStatusEnum.REFUND_PENDING
+                || payment.getStatus() == PaymentStatusEnum.REFUNDED) {
+            result.put("return_code", 1);
+            result.put("return_message", "success");
+            return result;
+        }
 
-            System.err.println("appTransId: " + appTransId);
-            System.err.println("bookingId: " + bookingId);
+        Booking booking = bookingRepository.findById(bookingId)
+                .orElseThrow(() -> new NotFoundException("Booking not found: " + bookingId));
 
-            Payment payment = paymentRepository.findByProviderAndProviderTransId(ProviderEnum.ZALOPAY, appTransId)
-                    .orElseThrow(() -> new NotFoundException("Payment not found"));
-
-            payment.setStatus(PaymentStatusEnum.SUCCESS);
-            payment.setProviderTransId(appTransId);
+        // 2. Đối chiếu tuyệt đối số tiền callback == booking.finalPrice
+        BigDecimal expectedAmount = BigDecimal.valueOf(booking.getFinalPrice()).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal receivedAmount = BigDecimal.valueOf(callbackAmount).setScale(2, RoundingMode.HALF_UP);
+        if (expectedAmount.compareTo(receivedAmount) != 0) {
+            log.warn("[SECURITY] Sai lệch số tiền Webhook booking {}: expected={}, received={}",
+                    bookingId, expectedAmount, receivedAmount);
+            PaymentStateMachine.validateTransition(payment.getStatus(), PaymentStatusEnum.FAILED);
+            payment.setStatus(PaymentStatusEnum.FAILED);
             payment.setRawCallbackData(dataStr);
             paymentRepository.save(payment);
+            result.put("return_code", -1);
+            result.put("return_message", "amount mismatch");
+            return result;
+        }
 
-            Booking booking = bookingRepository.findById(bookingId)
-                    .orElseThrow(() -> new NotFoundException("Booking not found"));
+        payment.setRawCallbackData(dataStr);
 
-            booking.setStatus(BookingStatusEnum.PENDING);
-            bookingRepository.save(booking);
+        // 3. Bảo vệ Late Webhook: Booking đã EXPIRED hoặc CANCELED -> KHÔNG mở lại phòng, hoàn tiền 100%
+        if (booking.getStatus() == BookingStatusEnum.EXPIRED || booking.getStatus() == BookingStatusEnum.CANCELED) {
+            log.warn("[LATE_WEBHOOK] Nhận thanh toán trễ cho booking {} đang ở trạng thái {}. Chuyển sang hoàn tiền 100%.",
+                    bookingId, booking.getStatus());
+            PaymentStateMachine.validateTransition(payment.getStatus(), PaymentStatusEnum.REFUND_PENDING);
+            payment.setStatus(PaymentStatusEnum.REFUND_PENDING);
+            paymentRepository.save(payment);
 
-            System.out.println("Thanh toán thành công:");
-            System.out.println("- Mã GD: " + appTransId);
-            System.out.println("Booking ID: " + bookingId);
-            System.out.println("- Số tiền: " + amount + " VNĐ");
-            System.out.println("- User: " + appUser);
-            System.out.println("- ZaloPay Trans ID: " + zapTransId);
+            refundService.createRefundRecord(
+                    booking, payment, 100, receivedAmount, "LATE_PAYMENT_AFTER_EXPIRY");
+            eventPublisher.publishEvent(new LatePaymentDetectedEvent(
+                    booking.getBookingId(), payment.getPaymentId(), appTransId, receivedAmount));
 
             result.put("return_code", 1);
             result.put("return_message", "success");
-
-            Booking b = bookingRepository.findById((bookingId))
-                    .orElseThrow(() -> new NotFoundException("Order not found"));
-
-            String emailBody = "Xin cảm ơn bạn đã đặt phòng tại khách sạn của chúng tôi.\n"
-                    + "Đơn hàng của bạn đã được tạo thành công và đã thanh toán qua ZaloPay.\n\n"
-                    + "Chi tiết đơn hàng:\n"
-                    + "Mã giao dịch: " + appTransId + "\n"
-                    + "Số tiền: " + b.getFinalPrice() + " VNĐ\n"
-                    + "Mô tả: Thanh toán hóa đơn\n\n"
-                    + "Khách sạn: " + b.getRoom().getRoomType().getAccommodation().getAccommodationName() + "\n"
-                    + "Địa chỉ: " + b.getRoom().getRoomType().getAccommodation().getAddress() + "\n"
-                    + "Loại phòng: " + b.getRoom().getRoomType().getName() + "\n"
-                    + "Phòng: " + b.getRoom().getName() + "\n"
-                    + "Bạn có thể xem chi tiết đơn hàng trên app.\n"
-                    + "Trân trọng,\n"
-                    + "Khách sạn của chúng tôi.";
-
-            final String email = b.getCustomerEmail();
-
-            if (email != null && !email.isEmpty()) {
-                try {
-                    mailService.sendEmail(email, "Thông báo đơn hàng ZaloPay", emailBody);
-                } catch (Exception e) {
-                    e.printStackTrace();
-                }
-            }
-
-        } catch (Exception e) {
-            e.printStackTrace();
-            result.put("return_code", -1);
-            result.put("return_message", e.getMessage());
+            return result;
         }
 
+        // 4. Luồng thanh toán hợp lệ
+        PaymentStateMachine.validateTransition(payment.getStatus(), PaymentStatusEnum.SUCCESS);
+        payment.setStatus(PaymentStatusEnum.SUCCESS);
+        paymentRepository.save(payment);
+
+        BookingStateMachine.validateTransition(booking.getStatus(), BookingStatusEnum.CONFIRMED);
+        booking.setStatus(BookingStatusEnum.CONFIRMED);
+        bookingRepository.save(booking);
+
+        eventPublisher.publishEvent(new PaymentSucceededEvent(
+                booking.getBookingId(),
+                payment.getPaymentId(),
+                appTransId,
+                booking.getCustomerEmail(),
+                booking.getCustomerName(),
+                booking.getRoom().getRoomType().getAccommodation().getAccommodationName(),
+                booking.getRoom().getRoomType().getAccommodation().getAddress(),
+                booking.getRoom().getRoomType().getName(),
+                booking.getRoom().getName(),
+                booking.getFinalPrice()));
+
+        result.put("return_code", 1);
+        result.put("return_message", "success");
         return result;
     }
 }
