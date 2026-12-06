@@ -54,6 +54,7 @@ public class RefundService {
     private final UserAuthProviderRepository userAuthProviderRepository;
     private final TieredRefundPolicy tieredRefundPolicy;
     private final ApplicationEventPublisher eventPublisher;
+    private final VoucherService voucherService;
 
     @Transactional(readOnly = true)
     public CancelPreviewResponseDTO previewCancel(String providerId, Long bookingId) {
@@ -239,6 +240,12 @@ public class RefundService {
         BookingStatusEnum previousStatus = booking.getStatus();
         booking.setStatus(BookingStatusEnum.CANCELED);
         bookingRepository.save(booking);
+
+        if (voucherService != null) {
+            voucherService.releaseVoucherForBooking(
+                    booking.getBookingId(),
+                    canceledByHost ? "BOOKING_CANCELED_BY_HOST" : "BOOKING_CANCELED_BY_CUSTOMER");
+        }
 
         if (previousStatus == BookingStatusEnum.CONFIRMED && calc.refundAmount().compareTo(BigDecimal.ZERO) > 0) {
             Payment successPayment = findLatestSuccessPayment(booking);

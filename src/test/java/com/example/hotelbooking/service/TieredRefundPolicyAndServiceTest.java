@@ -63,6 +63,8 @@ class TieredRefundPolicyAndServiceTest {
     private UserAuthProviderRepository userAuthProviderRepository;
     @Mock
     private ApplicationEventPublisher eventPublisher;
+    @Mock
+    private VoucherService voucherService;
 
     private TieredRefundPolicy tieredRefundPolicy;
     private RefundService refundService;
@@ -85,7 +87,8 @@ class TieredRefundPolicyAndServiceTest {
                 refundRepository,
                 userAuthProviderRepository,
                 tieredRefundPolicy,
-                eventPublisher);
+                eventPublisher,
+                voucherService);
 
         customer = new User();
         customer.setId(1L);

@@ -62,16 +62,19 @@ public class BookingService {
         private final UserRepository userRepository;
         private final UserAuthProviderRepository userAuthProviderRepository;
         private final FcmService fcmService;
+        private final VoucherService voucherService;
 
         public BookingService(BookingRepository bookingRepository, RoomTypeRepository roomTypeRepository,
                         RoomRepository roomRepository, UserRepository userRepository,
-                        UserAuthProviderRepository userAuthProviderRepository, FcmService fcmService) {
+                        UserAuthProviderRepository userAuthProviderRepository, FcmService fcmService,
+                        VoucherService voucherService) {
                 this.bookingRepository = bookingRepository;
                 this.roomTypeRepository = roomTypeRepository;
                 this.roomRepository = roomRepository;
                 this.userRepository = userRepository;
                 this.userAuthProviderRepository = userAuthProviderRepository;
                 this.fcmService = fcmService;
+                this.voucherService = voucherService;
         }
 
         private void requireOperationalAccess(UserAuthProvider userAuthProvider, Long accommodationId) {
@@ -185,7 +188,28 @@ public class BookingService {
 
                 bookingRepository.save(booking);
 
-                return mapToBookingDetailDTO(booking);
+                String appliedVoucherCode = null;
+                BigDecimal voucherDiscountAmount = null;
+                if (VoucherService.FEATURE_VOUCHER_ENABLED
+                                && voucherService != null
+                                && bookingRequestDTO.getVoucherCode() != null
+                                && !bookingRequestDTO.getVoucherCode().isBlank()) {
+                        Long accommodationId = lockedRoom.getRoomType().getAccommodation().getAccommodationId();
+                        voucherDiscountAmount = voucherService.redeemVoucherForBooking(
+                                        bookingRequestDTO.getVoucherCode(),
+                                        user,
+                                        booking,
+                                        accommodationId,
+                                        finalPriceBd);
+                        appliedVoucherCode = bookingRequestDTO.getVoucherCode().trim().toUpperCase(java.util.Locale.ROOT);
+                        BigDecimal afterVoucher = finalPriceBd.subtract(voucherDiscountAmount)
+                                        .max(BigDecimal.ZERO)
+                                        .setScale(2, RoundingMode.HALF_UP);
+                        booking.setFinalPrice(afterVoucher.doubleValue());
+                        bookingRepository.save(booking);
+                }
+
+                return mapToBookingDetailDTO(booking, appliedVoucherCode, voucherDiscountAmount);
         }
 
         @Transactional
@@ -243,6 +267,20 @@ public class BookingService {
         }
 
         private BookingDetailDTO mapToBookingDetailDTO(Booking booking) {
+                String voucherCode = null;
+                BigDecimal voucherDiscountAmount = null;
+                if (voucherService != null && booking.getBookingId() != null) {
+                        var usageOpt = voucherService.findUsageForBooking(booking.getBookingId());
+                        if (usageOpt.isPresent()) {
+                                var usage = usageOpt.get();
+                                voucherCode = usage.getVoucher() != null ? usage.getVoucher().getCode() : null;
+                                voucherDiscountAmount = usage.getDiscountAmount();
+                        }
+                }
+                return mapToBookingDetailDTO(booking, voucherCode, voucherDiscountAmount);
+        }
+
+        private BookingDetailDTO mapToBookingDetailDTO(Booking booking, String voucherCode, BigDecimal voucherDiscountAmount) {
                 return BookingDetailDTO.builder()
                                 .bookingId(booking.getBookingId())
                                 .customerName(booking.getCustomerName())
@@ -253,6 +291,8 @@ public class BookingService {
                                 .originalPrice(booking.getOriginalPrice())
                                 .discountedPrice(booking.getDiscountedPrice())
                                 .finalPrice(booking.getFinalPrice())
+                                .voucherCode(voucherCode)
+                                .voucherDiscountAmount(voucherDiscountAmount)
                                 .status(booking.getStatus().name())
                                 .accommodationName(booking.getRoom().getRoomType().getAccommodation()
                                                 .getAccommodationName())
@@ -363,6 +403,9 @@ public class BookingService {
                 BookingStateMachine.validateTransition(booking.getStatus(), BookingStatusEnum.CANCELED);
                 booking.setStatus(BookingStatusEnum.CANCELED);
                 bookingRepository.save(booking);
+                if (voucherService != null) {
+                        voucherService.releaseVoucherForBooking(booking.getBookingId(), "BOOKING_CANCELED_BY_CUSTOMER");
+                }
 
                 return mapToBookingDetailDTO(booking);
         }
@@ -673,6 +716,9 @@ public class BookingService {
                 for (Booking booking : expiredBookings) {
                         BookingStateMachine.validateTransition(booking.getStatus(), BookingStatusEnum.EXPIRED);
                         booking.setStatus(BookingStatusEnum.EXPIRED);
+                        if (voucherService != null) {
+                                voucherService.releaseVoucherForBooking(booking.getBookingId(), "BOOKING_EXPIRED");
+                        }
                 }
 
                 bookingRepository.saveAll(expiredBookings);
