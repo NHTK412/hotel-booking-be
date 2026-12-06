@@ -40,6 +40,7 @@ import com.example.hotelbooking.repository.RoomTypeRepository;
 import com.example.hotelbooking.repository.UserAuthProviderRepository;
 import com.example.hotelbooking.repository.UserRepository;
 import com.example.hotelbooking.security.AccommodationAccessValidator;
+import com.example.hotelbooking.statemachine.BookingStateMachine;
 import com.example.hotelbooking.util.BookingPolicyConstants;
 import com.google.firebase.messaging.FirebaseMessagingException;
 
@@ -267,10 +268,22 @@ public class BookingService {
                 if (activeStaff != null && activeStaff.getRole() == AccommodationStaffRoleEnum.ROLE_RECEPTIONIST) {
                         boolean allowedForReceptionist = status == BookingStatusEnum.CHECKED_IN
                                         || status == BookingStatusEnum.CHECKED_OUT
-                                        || (status != null && "NO_SHOW".equals(status.name()));
+                                        || status == BookingStatusEnum.NO_SHOW;
                         if (!allowedForReceptionist) {
                                 throw new AccessDeniedException(
                                                 "Nhân viên lễ tân chỉ có quyền thực hiện Check-in, Check-out hoặc đánh dấu NO_SHOW.");
+                        }
+                }
+
+                BookingStateMachine.validateTransition(booking.getStatus(), status);
+
+                if (status == BookingStatusEnum.NO_SHOW && booking.getCheckInAt() != null) {
+                        LocalDateTime noShowAllowedAt = booking.getCheckInAt()
+                                        .plusHours(BookingPolicyConstants.NO_SHOW_GRACE_HOURS);
+                        if (LocalDateTime.now(BookingPolicyConstants.SYSTEM_ZONE_ID).isBefore(noShowAllowedAt)) {
+                                throw new ConflictException("INVALID_STATE_TRANSITION",
+                                                "Chỉ được đánh dấu NO_SHOW sau giờ Check-in tiêu chuẩn "
+                                                                + BookingPolicyConstants.NO_SHOW_GRACE_HOURS + " giờ.");
                         }
                 }
 
@@ -334,9 +347,7 @@ public class BookingService {
                 if (!bookingUserId.equals(providerUserId)) {
                         throw new AccessDeniedException("Booking not found for the customer");
                 }
-                if (booking.getStatus() == BookingStatusEnum.CANCELED) {
-                        throw new ConflictException("Booking is already canceled");
-                }
+                BookingStateMachine.validateTransition(booking.getStatus(), BookingStatusEnum.CANCELED);
                 booking.setStatus(BookingStatusEnum.CANCELED);
                 bookingRepository.save(booking);
 
@@ -647,7 +658,8 @@ public class BookingService {
                                                 LocalDateTime.now(BookingPolicyConstants.SYSTEM_ZONE_ID));
 
                 for (Booking booking : expiredBookings) {
-                        booking.setStatus(BookingStatusEnum.CANCELED);
+                        BookingStateMachine.validateTransition(booking.getStatus(), BookingStatusEnum.EXPIRED);
+                        booking.setStatus(BookingStatusEnum.EXPIRED);
                 }
 
                 bookingRepository.saveAll(expiredBookings);
@@ -662,7 +674,7 @@ public class BookingService {
 
                 List<Booking> todayCheckIns = bookingRepository
                                 .findByStatusInAndCheckInAtGreaterThanEqualAndCheckInAtLessThan(
-                                                List.of(BookingStatusEnum.PENDING), todayStart, todayEnd);
+                                                List.of(BookingStatusEnum.CONFIRMED), todayStart, todayEnd);
 
                 for (Booking booking : todayCheckIns) {
                         if (booking.getUser() != null && booking.getUser().getDevices() != null

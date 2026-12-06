@@ -1,8 +1,9 @@
 package com.example.hotelbooking.enums;
 
 public enum PaymentStatusEnum {
-
     PENDING,
     SUCCESS,
-    FAILED
+    FAILED,
+    REFUND_PENDING,
+    REFUNDED
 }

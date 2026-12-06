@@ -424,7 +424,7 @@ class HostMultiAccommodationFlowTest {
             b1.setCustomerPhone("0901111222");
             b1.setOriginalPrice(2000000.0);
             b1.setFinalPrice(2000000.0);
-            b1.setStatus(BookingStatusEnum.PENDING);
+            b1.setStatus(BookingStatusEnum.CONFIRMED);
             b1.setRoom(room);
 
             Pageable pageable = PageRequest.of(0, 10);

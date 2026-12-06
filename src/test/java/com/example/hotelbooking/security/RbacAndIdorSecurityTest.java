@@ -289,7 +289,7 @@ class RbacAndIdorSecurityTest {
         Booking booking = new Booking();
         booking.setBookingId(900L);
         booking.setRoom(room);
-        booking.setStatus(BookingStatusEnum.PENDING);
+        booking.setStatus(BookingStatusEnum.CONFIRMED);
         when(bookingRepository.findById(900L)).thenReturn(Optional.of(booking));
 
         var checkedIn = bookingService.updateBookingStatus("reception@hotel.com", 900L, BookingStatusEnum.CHECKED_IN);
