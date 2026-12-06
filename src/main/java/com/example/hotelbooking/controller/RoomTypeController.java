@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.hotelbooking.dto.common.PagedResponse;
 import com.example.hotelbooking.dto.room.RoomRequestDTO;
 import com.example.hotelbooking.dto.room.RoomSummaryDTO;
 import com.example.hotelbooking.dto.room.UpdateRoomDTO;
@@ -29,6 +30,7 @@ import com.example.hotelbooking.dto.roomtype.RoomTypeSummaryDTO;
 import com.example.hotelbooking.security.CustomUserDetails;
 import com.example.hotelbooking.service.RoomTypeService;
 import com.example.hotelbooking.util.ApiResponse;
+import com.example.hotelbooking.util.PaginationUtil;
 
 import jakarta.validation.Valid;
 
@@ -84,7 +86,7 @@ public class RoomTypeController {
                         @RequestParam(defaultValue = "0") int page,
                         @RequestParam(defaultValue = "10") int size) {
 
-                Pageable pageable = PageRequest.of(page, size);
+                Pageable pageable = PaginationUtil.of(page, size);
 
                 LocalDate parsedCheckInDate = parseDateOrNull(checkInDate);
                 LocalDate parsedCheckOutDate = parseDateOrNull(checkOutDate);
@@ -104,6 +106,28 @@ public class RoomTypeController {
                 return ResponseEntity.ok(response);
         }
 
+        @Operation(summary = "Tìm kiếm phòng còn trống chuẩn PagedResponse (Công khai)", description = "Hỗ trợ locationId null (tìm toàn quốc), 0-based page & MAX_PAGE_SIZE = 50")
+        @GetMapping("/search/paged")
+        public ResponseEntity<ApiResponse<PagedResponse<RoomTypeSummaryDTO>>> searchRoomTypesPaged(
+                        @RequestParam(required = false) Long locationId,
+                        @RequestParam(required = false) String checkInDate,
+                        @RequestParam(required = false) String checkOutDate,
+                        @RequestParam(required = false) Integer capacity,
+                        @RequestParam(required = false) Integer bedroom,
+                        @RequestParam(defaultValue = "0") int page,
+                        @RequestParam(defaultValue = "10") int size) {
+                Pageable pageable = PaginationUtil.of(page, size);
+                List<RoomTypeSummaryDTO> roomTypes = roomTypeService.getAllRoomTypes(
+                                locationId,
+                                parseDateOrNull(checkInDate),
+                                parseDateOrNull(checkOutDate),
+                                capacity,
+                                bedroom,
+                                pageable);
+                return ResponseEntity.ok(new ApiResponse<>(true, "Tìm kiếm loại phòng thành công",
+                                PagedResponse.of(roomTypes, pageable.getPageNumber(), pageable.getPageSize(), roomTypes.size())));
+        }
+
         private LocalDate parseDateOrNull(String value) {
                 return value == null || value.isBlank() ? null : LocalDate.parse(value);
         }
@@ -115,7 +139,7 @@ public class RoomTypeController {
                         @RequestParam(defaultValue = "0") int page,
                         @RequestParam(defaultValue = "10") int size) {
 
-                Pageable pageable = PageRequest.of(page, size);
+                Pageable pageable = PaginationUtil.of(page, size);
 
                 List<RoomTypeSummaryDTO> roomTypes = roomTypeService.getRoomTypesByAccommodation(
                                 accommodationId,
@@ -137,7 +161,7 @@ public class RoomTypeController {
                         @RequestParam(required = false, defaultValue = "false") Boolean isDeleted,
                         @RequestParam(defaultValue = "0") int page,
                         @RequestParam(defaultValue = "10") int size) {
-                Pageable pageable = PageRequest.of(page, size);
+                Pageable pageable = PaginationUtil.of(page, size);
                 List<RoomTypeSummaryDTO> roomTypes = roomTypeService.getHostRoomTypes(
                                 customerUserDetails.getProviderId(),
                                 accommodationId,

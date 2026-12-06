@@ -21,6 +21,7 @@ import com.example.hotelbooking.repository.BookingRepository;
 import com.example.hotelbooking.repository.ReviewRepository;
 import com.example.hotelbooking.repository.RoomTypeRepository;
 import com.example.hotelbooking.repository.UserAuthProviderRepository;
+import com.example.hotelbooking.util.PaginationUtil;
 
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
@@ -89,7 +90,7 @@ public class ReviewService {
     }
 
     public List<ReviewSummaryDTO> getReviewsByRoomType(Long roomType, Integer page, Integer size, Boolean sort) {
-        Pageable pageable = PageRequest.of(page, size,
+        Pageable pageable = PaginationUtil.of(page, size,
                 (sort != null && sort) ? Sort.by("createAt").ascending()
                         : Sort.by("createAt").descending());
 

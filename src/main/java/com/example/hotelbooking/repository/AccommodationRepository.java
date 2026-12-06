@@ -37,6 +37,24 @@ public interface AccommodationRepository extends JpaRepository<Accommodation, Lo
         List<Accommodation> findNearbyWithType(@Param("prefix") String prefix, @Param("type") AccommodationTypeEnum type);
 
         @Query("""
+                        SELECT a FROM Accommodation a
+                        WHERE a.isDeleted = false
+                        AND SUBSTRING(a.geohash, 1, :prefixLen) IN :prefixes
+                        """)
+        List<Accommodation> findNearbyInPrefixes(@Param("prefixes") List<String> prefixes, @Param("prefixLen") int prefixLen);
+
+        @Query("""
+                        SELECT a FROM Accommodation a
+                        WHERE a.isDeleted = false
+                        AND SUBSTRING(a.geohash, 1, :prefixLen) IN :prefixes
+                        AND a.type = :type
+                        """)
+        List<Accommodation> findNearbyInPrefixesWithType(
+                        @Param("prefixes") List<String> prefixes,
+                        @Param("prefixLen") int prefixLen,
+                        @Param("type") AccommodationTypeEnum type);
+
+        @Query("""
                         SELECT a FROM Accommodation a WHERE a.isDeleted = false AND
                         (LOWER(a.accommodationName) LIKE LOWER(CONCAT('%', :keyword, '%')) OR
                                 LOWER(a.description) LIKE LOWER(CONCAT('%', :keyword, '%')))

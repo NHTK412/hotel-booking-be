@@ -72,7 +72,7 @@ public class RoomType extends BaseEntity {
     @Column(name = "description", columnDefinition = "TEXT")
     private String description;
 
-    @ManyToOne
+    @ManyToOne(fetch = jakarta.persistence.FetchType.LAZY)
     @JoinColumn(name = "accommodationId", nullable = false)
     private Accommodation accommodation;
 

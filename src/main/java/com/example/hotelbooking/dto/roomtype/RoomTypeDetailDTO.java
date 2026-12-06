@@ -21,6 +21,7 @@ public class RoomTypeDetailDTO {
     private List<String> imagesPreview;
     private String image;
     private List<AmenityEnum> amenities;
+    private String location;
     private String localtion;
     private Integer capacity;
     private Integer bedroom;

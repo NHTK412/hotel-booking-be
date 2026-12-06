@@ -224,6 +224,14 @@ public class RoomTypeService {
 
     @Transactional
     public RoomTypeDetailDTO patchRoomType(String providerId, Long roomTypeId, Double price, Double discount) {
+        if (price != null && price <= 0) {
+            throw new com.example.hotelbooking.exception.BadRequestException("VALIDATION_ERROR",
+                    "Giá phòng phải lớn hơn 0.");
+        }
+        if (discount != null && (discount < 0.0 || discount > 100.0)) {
+            throw new com.example.hotelbooking.exception.BadRequestException("VALIDATION_ERROR",
+                    "Phần trăm giảm giá (discountPercent) phải nằm trong khoảng 0 đến 100.");
+        }
         UserAuthProvider userAuthProvider = getUserAuthProvider(providerId);
         RoomType roomType = getRoomType(roomTypeId);
 
@@ -397,6 +405,7 @@ public class RoomTypeService {
                 .imagesPreview(resolvedPreviews)
                 .price(roomType.getPrice())
                 .amenities(roomType.getAmenities())
+                .location(roomType.getAccommodation().getAddress())
                 .localtion(roomType.getAccommodation().getAddress())
                 .bedroom(roomType.getBedroom())
                 .description(roomType.getDescription())

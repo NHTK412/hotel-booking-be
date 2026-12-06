@@ -445,18 +445,25 @@ public class AccommodationService {
         public List<AccommodationSummaryDTO> findNearbyAccommodations(double latitude, double longitude,
                         Integer precision, String type) {
 
-                String prefix = GeoHash.encodeHash(latitude, longitude, precision);
+                int safePrecision = (precision == null || precision < 1 || precision > 12) ? 5 : precision;
+                String prefix = GeoHash.encodeHash(latitude, longitude, safePrecision);
+                List<String> prefixes = new ArrayList<>();
+                prefixes.add(prefix);
+                prefixes.addAll(GeoHash.neighbours(prefix));
+
                 List<Accommodation> nearbyAccommodations;
 
                 if (type != null && !type.isEmpty()) {
                         try {
                                 AccommodationTypeEnum typeEnum = AccommodationTypeEnum.valueOf(type.toUpperCase());
-                                nearbyAccommodations = accommodationRepository.findNearbyWithType(prefix, typeEnum);
+                                nearbyAccommodations = accommodationRepository.findNearbyInPrefixesWithType(
+                                                prefixes, safePrecision, typeEnum);
                         } catch (IllegalArgumentException e) {
-                                nearbyAccommodations = accommodationRepository.findNearby(prefix);
+                                nearbyAccommodations = accommodationRepository.findNearbyInPrefixes(
+                                                prefixes, safePrecision);
                         }
                 } else {
-                        nearbyAccommodations = accommodationRepository.findNearby(prefix);
+                        nearbyAccommodations = accommodationRepository.findNearbyInPrefixes(prefixes, safePrecision);
                 }
 
                 return nearbyAccommodations.stream()
