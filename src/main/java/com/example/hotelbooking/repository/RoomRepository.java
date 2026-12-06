@@ -62,7 +62,7 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
                   SELECT 1
                   FROM bookings b
                   WHERE b.room_id = r.room_id
-                    AND b.status IN ('WAITING_FOR_PAYMENT', 'PENDING', 'CHECKED_IN')
+                    AND b.status IN ('WAITING_FOR_PAYMENT', 'CONFIRMED', 'CHECKED_IN')
                     AND b.check_in_at < :checkOutAt
                     AND b.check_out_at > :checkInAt
               )

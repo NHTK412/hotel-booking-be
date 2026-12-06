@@ -319,8 +319,9 @@ class BookingServiceTest {
         }
 
         @Test
-        @DisplayName("Chủ khách sạn (Host) cập nhật trạng thái đơn đặt phòng thành công")
+        @DisplayName("Chủ khách sạn (Host) cập nhật trạng thái đơn đặt phòng hợp lệ (CONFIRMED -> CHECKED_IN) thành công")
         void testUpdateBookingStatusByHost_Success() {
+            mockBooking.setStatus(BookingStatusEnum.CONFIRMED);
             when(userAuthProviderRepository.findByProviderUserId("host@hotel.com"))
                     .thenReturn(Optional.of(hostAuthProvider));
             when(bookingRepository.findById(1001L))

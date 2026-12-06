@@ -33,6 +33,8 @@ import com.example.hotelbooking.model.Booking;
 import com.example.hotelbooking.model.Payment;
 import com.example.hotelbooking.repository.BookingRepository;
 import com.example.hotelbooking.repository.PaymentRepository;
+import com.example.hotelbooking.statemachine.BookingStateMachine;
+import com.example.hotelbooking.statemachine.PaymentStateMachine;
 import com.example.hotelbooking.util.crypto.HMACUtil;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -175,6 +177,7 @@ public class ZaloPayService {
             Payment payment = paymentRepository.findByProviderAndProviderTransId(ProviderEnum.ZALOPAY, appTransId)
                     .orElseThrow(() -> new NotFoundException("Payment not found"));
 
+            PaymentStateMachine.validateTransition(payment.getStatus(), PaymentStatusEnum.SUCCESS);
             payment.setStatus(PaymentStatusEnum.SUCCESS);
             payment.setProviderTransId(appTransId);
             payment.setRawCallbackData(dataStr);
@@ -183,7 +186,8 @@ public class ZaloPayService {
             Booking booking = bookingRepository.findById(bookingId)
                     .orElseThrow(() -> new NotFoundException("Booking not found"));
 
-            booking.setStatus(BookingStatusEnum.PENDING);
+            BookingStateMachine.validateTransition(booking.getStatus(), BookingStatusEnum.CONFIRMED);
+            booking.setStatus(BookingStatusEnum.CONFIRMED);
             bookingRepository.save(booking);
 
             System.out.println("Thanh toán thành công:");
