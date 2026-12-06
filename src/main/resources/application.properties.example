@@ -51,3 +51,9 @@ zalopay.key2=<CHANGE_ME_ZALOPAY_SANDBOX_KEY2>
 zalopay.endpoint=https://sb-openapi.zalopay.vn/v2/create
 zalopay.callback-url=https://your-public-domain.example.com/api/v1/zalopay/callback
 zalopay.redirect-url=hotelbooking://payment-result
+
+
+# Observability: Actuator & Prometheus (HBV2-36)
+management.endpoints.web.exposure.include=health,info,metrics,prometheus
+management.endpoint.health.probes.enabled=true
+management.endpoint.health.show-details=when_authorized
