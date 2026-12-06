@@ -83,11 +83,14 @@ public class SecurityConfig {
                                 .requestMatchers("/auth/logout-all").authenticated()
                                 .requestMatchers(
                                                 "/auth/**",
+                                                "/actuator/health",
+                                                "/actuator/health/**",
                                                 "/swagger-ui/**",
                                                 "/swagger-ui.html",
                                                 "/v3/api-docs/**",
                                                 "/images/**")
                                 .permitAll()
+                                .requestMatchers("/actuator/**").hasRole("ADMIN")
                                 .requestMatchers(org.springframework.http.HttpMethod.POST,
                                                 "/zalopay/callback",
                                                 "/payments/zalopay/callback")
