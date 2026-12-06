@@ -168,6 +168,7 @@ public class AccommodationService {
                 }).toList();
         }
 
+        @org.springframework.cache.annotation.Cacheable(value = com.example.hotelbooking.config.RedisConfig.CACHE_ACCOMMODATION_DETAIL, key = "#accommodationId", condition = "#providerId == null")
         public AccommodationDetailDTO getAccommodationById(String providerId, Long accommodationId) {
                 User user = null;
                 if (providerId != null && !providerId.isBlank()) {
@@ -247,6 +248,7 @@ public class AccommodationService {
         @org.springframework.beans.factory.annotation.Autowired(required = false)
         private AuditLogService auditLogService;
 
+        @org.springframework.cache.annotation.CacheEvict(value = com.example.hotelbooking.config.RedisConfig.CACHE_ACCOMMODATION_DETAIL, key = "#accommodationId")
         public AccommodationDetailDTO deleteAccommodation(Long accommodationId) {
                 Accommodation accommodation = accommodationRepository.findById(accommodationId)
                                 .orElseThrow(() -> new NotFoundException("Accommodation not found"));
@@ -276,6 +278,7 @@ public class AccommodationService {
                 return convertToDetailDTO(accommodation);
         }
 
+        @org.springframework.cache.annotation.CacheEvict(value = com.example.hotelbooking.config.RedisConfig.CACHE_ACCOMMODATION_DETAIL, key = "#accommodationId")
         public AccommodationDetailDTO restoreAccommodation(Long accommodationId) {
                 Accommodation accommodation = accommodationRepository.findById(accommodationId)
                                 .orElseThrow(() -> new NotFoundException("Accommodation not found"));
@@ -302,6 +305,7 @@ public class AccommodationService {
                 return updateAccommodation(null, accommodationId, accommodationRequestDTO);
         }
 
+        @org.springframework.cache.annotation.CacheEvict(value = com.example.hotelbooking.config.RedisConfig.CACHE_ACCOMMODATION_DETAIL, key = "#accommodationId")
         public AccommodationDetailDTO updateAccommodation(String providerId, Long accommodationId,
                         AccommodationRequestDTO accommodationRequestDTO) {
                 Accommodation accommodation = accommodationRepository.findById(accommodationId)

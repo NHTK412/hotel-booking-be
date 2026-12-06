@@ -49,6 +49,7 @@ public class RoomTypeService {
         this.fileUploadService = fileUploadService;
     }
 
+    @org.springframework.cache.annotation.Cacheable(value = com.example.hotelbooking.config.RedisConfig.CACHE_ROOM_TYPE_DETAIL, key = "#roomTypeId")
     public RoomTypeDetailDTO getRoomTypeById(Long roomTypeId) {
         RoomType roomType = roomTypeRepository.findById(roomTypeId)
                 .orElseThrow(() -> new NotFoundException("Room type not found with id: " + roomTypeId));
@@ -143,6 +144,7 @@ public class RoomTypeService {
     private AuditLogService auditLogService;
 
     @Transactional
+    @org.springframework.cache.annotation.CacheEvict(value = com.example.hotelbooking.config.RedisConfig.CACHE_ROOM_TYPE_DETAIL, key = "#roomTypeId")
     public RoomTypeDetailDTO deleteRoomType(String providerId, Long roomTypeId) {
         UserAuthProvider userAuthProvider = getUserAuthProvider(providerId);
         RoomType roomType = getRoomType(roomTypeId);
@@ -178,6 +180,7 @@ public class RoomTypeService {
     }
 
     @Transactional
+    @org.springframework.cache.annotation.CacheEvict(value = com.example.hotelbooking.config.RedisConfig.CACHE_ROOM_TYPE_DETAIL, key = "#roomTypeId")
     public RoomTypeDetailDTO restoreRoomType(String providerId, Long roomTypeId) {
         UserAuthProvider userAuthProvider = getUserAuthProvider(providerId);
         RoomType roomType = getRoomType(roomTypeId);
@@ -193,6 +196,7 @@ public class RoomTypeService {
     }
 
     @Transactional
+    @org.springframework.cache.annotation.CacheEvict(value = com.example.hotelbooking.config.RedisConfig.CACHE_ROOM_TYPE_DETAIL, key = "#roomTypeId")
     public RoomTypeDetailDTO updateRoomType(String providerId, Long roomTypeId,
             RoomTypeRequestDTO roomTypeRequestDTO) {
         UserAuthProvider userAuthProvider = getUserAuthProvider(providerId);
