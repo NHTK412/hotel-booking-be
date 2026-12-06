@@ -63,6 +63,14 @@ public class UserService {
                 this.sessionTokenManager = sessionTokenManager;
         }
 
+        private String resolveMediaUrl(String raw) {
+                if (raw == null || raw.isBlank()) {
+                        return null;
+                }
+                String resolved = fileUploadService.resolvePublicUrl(raw);
+                return resolved != null ? resolved : raw;
+        }
+
         private UserResponseDTO convertToUserResponseDTO(User user) {
                 return UserResponseDTO.builder()
                                 .id(user.getId())
@@ -72,7 +80,7 @@ public class UserService {
                                 .birthday(user.getBirthday())
                                 .gender(user.getGender() != null ? user.getGender().getDisplayName() : null)
                                 .address(user.getAddress())
-                                .avatarUrl(user.getAvatarUrl())
+                                .avatarUrl(resolveMediaUrl(user.getAvatarUrl()))
                                 .role(user.getRole())
                                 .status(user.getStatus())
                                 .isActive(user.getIsActive())
@@ -116,11 +124,11 @@ public class UserService {
                 String newAvatar = userRequestDTO.getAvatarUrl();
                 String oldAvatar = user.getAvatarUrl();
                 if (newAvatar != null && !newAvatar.isBlank() && !newAvatar.equals(oldAvatar)) {
-                        if (oldAvatar != null && !oldAvatar.isBlank() && !"avt.png".equalsIgnoreCase(oldAvatar)) {
-                                fileUploadService.deleteFileByPublicId(oldAvatar);
+                        if (oldAvatar != null && !oldAvatar.isBlank()) {
+                                fileUploadService.markPendingDelete(oldAvatar);
                         }
                         user.setAvatarUrl(newAvatar);
-                        fileUploadService.deleteFile(newAvatar);
+                        fileUploadService.markAttached(newAvatar, "USER", user.getId());
                 }
 
                 User updatedUser = userRepository.save(user);
@@ -159,9 +167,10 @@ public class UserService {
                 user.setGender(createHostDTO.getGender());
                 user.setAddress(createHostDTO.getAddress());
 
-                if (createHostDTO.getAvatarUrl() != null) {
+                if (createHostDTO.getAvatarUrl() != null && !createHostDTO.getAvatarUrl().isBlank()) {
                         user.setAvatarUrl(createHostDTO.getAvatarUrl());
-                        fileUploadService.deleteFile(user.getAvatarUrl());
+                } else {
+                        user.setAvatarUrl(com.example.hotelbooking.storage.StorageService.DEFAULT_AVATAR_KEY);
                 }
                 user.setIsActive(true);
                 user.setStatus(StatusEnum.ACTIVE);
@@ -190,6 +199,9 @@ public class UserService {
                 user.getAuthProviders().add(authProvider);
 
                 User savedUser = userRepository.save(user);
+                if (createHostDTO.getAvatarUrl() != null && !createHostDTO.getAvatarUrl().isBlank()) {
+                        fileUploadService.markAttached(createHostDTO.getAvatarUrl(), "USER", savedUser.getId());
+                }
 
                 return convertToUserResponseDTO(savedUser);
         }

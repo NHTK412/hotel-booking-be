@@ -105,14 +105,16 @@ public class RoomTypeService {
         roomType.setPrice(roomTypeRequestDTO.getPrice());
         roomType.setDiscount(roomTypeRequestDTO.getDiscount());
 
-        if (roomTypeRequestDTO.getImage() != null) {
+        if (roomTypeRequestDTO.getImage() != null && !roomTypeRequestDTO.getImage().isBlank()) {
             roomType.setImage(roomTypeRequestDTO.getImage());
-            fileUploadService.deleteFile(roomTypeRequestDTO.getImage());
         }
 
         if (roomTypeRequestDTO.getImagesPreview() != null) {
+            if (roomTypeRequestDTO.getImagesPreview().size() > com.example.hotelbooking.storage.FileValidationUtil.MAX_ROOM_TYPE_PREVIEW_IMAGES) {
+                throw new com.example.hotelbooking.exception.BadRequestException("INVALID_FILE_FORMAT",
+                        "Mỗi loại phòng chỉ được tối đa 8 ảnh xem trước.");
+            }
             roomType.setImagesPreview(roomTypeRequestDTO.getImagesPreview());
-            roomTypeRequestDTO.getImagesPreview().forEach(fileUploadService::deleteFile);
         }
         roomType.setDescription(roomTypeRequestDTO.getDescription());
         roomType.setCapacity(roomTypeRequestDTO.getCapacity());
@@ -121,6 +123,13 @@ public class RoomTypeService {
         roomType.setAccommodation(accommodation);
 
         RoomType savedRoomType = roomTypeRepository.save(roomType);
+        if (savedRoomType.getImage() != null) {
+            fileUploadService.markAttached(savedRoomType.getImage(), "ROOM_TYPE", savedRoomType.getRoomtypeId());
+        }
+        if (savedRoomType.getImagesPreview() != null) {
+            savedRoomType.getImagesPreview().forEach(img ->
+                    fileUploadService.markAttached(img, "ROOM_TYPE", savedRoomType.getRoomtypeId()));
+        }
         return mapToRoomTypeDetailDTO(savedRoomType);
     }
 
@@ -165,22 +174,26 @@ public class RoomTypeService {
         roomType.setCapacity(roomTypeRequestDTO.getCapacity());
         roomType.setBedroom(roomTypeRequestDTO.getBedroom());
 
-        if (roomType.getImage() != null && !roomType.getImage().equals(roomTypeRequestDTO.getImage())) {
-            fileUploadService.deleteFileByPublicId(roomType.getImage());
-        }
-        if (roomTypeRequestDTO.getImage() != null) {
+        if (roomTypeRequestDTO.getImage() != null && !roomTypeRequestDTO.getImage().isBlank()) {
+            if (roomType.getImage() != null && !roomType.getImage().equals(roomTypeRequestDTO.getImage())) {
+                fileUploadService.markPendingDelete(roomType.getImage());
+            }
             roomType.setImage(roomTypeRequestDTO.getImage());
-            fileUploadService.deleteFile(roomTypeRequestDTO.getImage());
+            fileUploadService.markAttached(roomTypeRequestDTO.getImage(), "ROOM_TYPE", roomType.getRoomtypeId());
         }
 
         if (roomTypeRequestDTO.getImagesPreview() != null) {
             List<String> newPreview = roomTypeRequestDTO.getImagesPreview();
+            if (newPreview.size() > com.example.hotelbooking.storage.FileValidationUtil.MAX_ROOM_TYPE_PREVIEW_IMAGES) {
+                throw new com.example.hotelbooking.exception.BadRequestException("INVALID_FILE_FORMAT",
+                        "Mỗi loại phòng chỉ được tối đa 8 ảnh xem trước.");
+            }
             if (roomType.getImagesPreview() != null) {
                 roomType.getImagesPreview().stream()
                         .filter(oldImg -> !newPreview.contains(oldImg))
-                        .forEach(fileUploadService::deleteFileByPublicId);
+                        .forEach(fileUploadService::markPendingDelete);
             }
-            newPreview.forEach(fileUploadService::deleteFile);
+            newPreview.forEach(img -> fileUploadService.markAttached(img, "ROOM_TYPE", roomType.getRoomtypeId()));
             roomType.setImagesPreview(newPreview);
         }
 
@@ -364,13 +377,24 @@ public class RoomTypeService {
                 .build();
     }
 
+    private String resolveMediaUrl(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String resolved = fileUploadService.resolvePublicUrl(raw);
+        return resolved != null ? resolved : raw;
+    }
+
     private RoomTypeDetailDTO mapToRoomTypeDetailDTO(RoomType roomType) {
+        List<String> resolvedPreviews = roomType.getImagesPreview() == null
+                ? null
+                : roomType.getImagesPreview().stream().map(this::resolveMediaUrl).toList();
         return RoomTypeDetailDTO.builder()
                 .roomtypeId(roomType.getRoomtypeId())
                 .name(roomType.getName())
                 .star(roomType.getStar())
-                .image(roomType.getImage())
-                .imagesPreview(roomType.getImagesPreview())
+                .image(resolveMediaUrl(roomType.getImage()))
+                .imagesPreview(resolvedPreviews)
                 .price(roomType.getPrice())
                 .amenities(roomType.getAmenities())
                 .localtion(roomType.getAccommodation().getAddress())
@@ -450,7 +474,7 @@ public class RoomTypeService {
                 .name(roomType.getName())
                 .star(roomType.getStar())
                 .price(roomType.getPrice())
-                .image(roomType.getImage())
+                .image(resolveMediaUrl(roomType.getImage()))
                 .discount(roomType.getDiscount())
                 .address(acc != null ? acc.getAddress() : null)
                 .accommodationId(acc != null ? acc.getAccommodationId() : null)

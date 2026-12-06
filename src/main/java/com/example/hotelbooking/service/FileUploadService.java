@@ -1,23 +1,29 @@
 package com.example.hotelbooking.service;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
+import java.util.Locale;
+import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
-import com.cloudinary.Cloudinary;
-import com.cloudinary.utils.ObjectUtils;
+import com.example.hotelbooking.config.MinioProperties;
 import com.example.hotelbooking.dto.fileupload.FileUploadResponseDTO;
-import com.example.hotelbooking.exception.NotFoundException;
-import com.example.hotelbooking.model.UploadedFile;
-import com.example.hotelbooking.repository.UploadedFileRepository;
+import com.example.hotelbooking.enums.MediaAssetStatusEnum;
+import com.example.hotelbooking.exception.BadRequestException;
+import com.example.hotelbooking.model.MediaAsset;
+import com.example.hotelbooking.repository.MediaAssetRepository;
+import com.example.hotelbooking.storage.FileValidationUtil;
+import com.example.hotelbooking.storage.StorageService;
 
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
@@ -26,119 +32,178 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class FileUploadService {
 
-    @Value("${image-upload-path}")
-    private String imagePathString;
-
-    private final Cloudinary cloudinary;
-
-    private final UploadedFileRepository uploadedFileRepository;
-
     private static final Logger logger = LoggerFactory.getLogger(FileUploadService.class);
+    private static final DateTimeFormatter PATH_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy/MM");
+
+    private final StorageService storageService;
+    private final MinioProperties minioProperties;
+    private final MediaAssetRepository mediaAssetRepository;
 
     @Transactional
-    public FileUploadResponseDTO uploadFileToCloudinary(MultipartFile file) throws IOException {
+    public FileUploadResponseDTO uploadImage(MultipartFile file, String category, Long uploadedBy) throws IOException {
+        FileValidationUtil.ValidatedImage validated = FileValidationUtil.validateImage(file);
 
-        var uploadResult = cloudinary.uploader().upload(file.getBytes(), ObjectUtils.asMap(
-                "folder", "uploads",
-                "resource_type", "auto"));
+        String normalizedCategory = normalizeCategory(category);
+        String bucket = resolveBucket(normalizedCategory);
+        String dateSegment = LocalDate.now().format(PATH_DATE_FORMAT);
+        String objectPath = normalizedCategory + "/" + dateSegment + "/" + UUID.randomUUID() + "." + validated.extension();
 
-        FileUploadResponseDTO fileUploadResponseDTO = new FileUploadResponseDTO();
-        fileUploadResponseDTO.setFileName((String) uploadResult.get("public_id"));
-        fileUploadResponseDTO.setFilePath((String) uploadResult.get("secure_url"));
+        String objectKey = storageService.upload(
+                bucket,
+                objectPath,
+                new ByteArrayInputStream(validated.bytes()),
+                validated.bytes().length,
+                validated.contentType());
 
-        UploadedFile uploadedFile = new UploadedFile();
-        uploadedFile.setFileUrl(fileUploadResponseDTO.getFilePath());
-        uploadedFile.setExpireAt(System.currentTimeMillis() + TimeUnit.HOURS.toMillis(1));
-        uploadedFile.setFileType((String) uploadResult.get("resource_type"));
-        uploadedFile.setPublicId((String) uploadResult.get("public_id"));
+        MediaAsset asset = MediaAsset.builder()
+                .bucket(bucket)
+                .objectKey(objectKey)
+                .contentType(validated.contentType())
+                .fileSize((long) validated.bytes().length)
+                .status(MediaAssetStatusEnum.TEMPORARY)
+                .uploadedBy(uploadedBy)
+                .build();
+        mediaAssetRepository.save(asset);
 
-        uploadedFileRepository.save(uploadedFile);
+        String publicUrl = storageService.resolvePublicUrl(objectKey);
 
-        return fileUploadResponseDTO;
+        return FileUploadResponseDTO.builder()
+                .fileName(objectKey)
+                .filePath(publicUrl)
+                .objectKey(objectKey)
+                .url(publicUrl)
+                .contentType(validated.contentType())
+                .size((long) validated.bytes().length)
+                .build();
     }
 
     @Transactional
-    public List<FileUploadResponseDTO> uploadMultipleFilesToCloudinary(List<MultipartFile> files) throws IOException {
-        List<FileUploadResponseDTO> fileUploadResponseDTOs = new ArrayList<>();
+    public List<FileUploadResponseDTO> uploadMultipleImages(
+            List<MultipartFile> files, String category, Long uploadedBy) throws IOException {
+        if (files == null || files.isEmpty()) {
+            throw new BadRequestException("INVALID_FILE_FORMAT", "Danh sách tệp tải lên không được để trống.");
+        }
+        if (files.size() > FileValidationUtil.MAX_ROOM_TYPE_PREVIEW_IMAGES) {
+            throw new BadRequestException("INVALID_FILE_FORMAT",
+                    "Chỉ được tải lên tối đa " + FileValidationUtil.MAX_ROOM_TYPE_PREVIEW_IMAGES + " ảnh mỗi lần.");
+        }
 
+        List<FileUploadResponseDTO> results = new ArrayList<>(files.size());
         for (MultipartFile file : files) {
-            FileUploadResponseDTO fileUploadResponseDTO = uploadFileToCloudinary(file);
-            fileUploadResponseDTOs.add(fileUploadResponseDTO);
+            results.add(uploadImage(file, category, uploadedBy));
         }
-
-        return fileUploadResponseDTOs;
+        return results;
     }
 
-    @Scheduled(fixedDelay = 3600000)
-    public void deleteExpiredFiles() {
-        List<UploadedFile> expiredFiles = uploadedFileRepository.findAllExpiredFiles(System.currentTimeMillis());
-
-        for (UploadedFile file : expiredFiles) {
-            try {
-                cloudinary.uploader().destroy(file.getPublicId(), ObjectUtils.asMap(
-                        "resource_type", file.getFileType()));
-            } catch (Exception e) {
-                logger.error("Failed to delete file from Cloudinary: " + file.getFileUrl(), e);
-            }
-            uploadedFileRepository.delete(file);
+    @Transactional
+    public void markAttached(String objectKeyOrUrl, String entityType, Long entityId) {
+        if (objectKeyOrUrl == null || objectKeyOrUrl.isBlank()) {
+            return;
         }
+        String key = storageService.extractObjectKey(objectKeyOrUrl);
+        if (key == null || storageService.isDefaultAsset(key)) {
+            return;
+        }
+        mediaAssetRepository.findByObjectKey(key).ifPresent(asset -> {
+            asset.setStatus(MediaAssetStatusEnum.ATTACHED);
+            asset.setEntityType(entityType);
+            asset.setEntityId(entityId);
+            mediaAssetRepository.save(asset);
+        });
     }
 
+    @Transactional
+    public void markPendingDelete(String objectKeyOrUrl) {
+        if (objectKeyOrUrl == null || objectKeyOrUrl.isBlank()) {
+            return;
+        }
+        String key = storageService.extractObjectKey(objectKeyOrUrl);
+        if (key == null || storageService.isDefaultAsset(key)) {
+            return;
+        }
+        mediaAssetRepository.findByObjectKey(key).ifPresent(asset -> {
+            asset.setStatus(MediaAssetStatusEnum.PENDING_DELETE);
+            mediaAssetRepository.save(asset);
+        });
+    }
+
+    public String resolvePublicUrl(String objectKeyOrUrl) {
+        return storageService.resolvePublicUrl(objectKeyOrUrl);
+    }
+
+    public String extractObjectKey(String objectKeyOrUrl) {
+        return storageService.extractObjectKey(objectKeyOrUrl);
+    }
+
+    // Backwards-compatible aliases used by existing services & mocks
     @Transactional
     public boolean deleteFile(String fileUrl) {
-        if (fileUrl == null || fileUrl.isBlank()) {
-            return false;
-        }
-        return uploadedFileRepository.findByFileUrl(fileUrl)
-                .map(file -> {
-                    uploadedFileRepository.delete(file);
-                    return true;
-                })
-                .orElse(false);
+        markAttached(fileUrl, null, null);
+        return true;
     }
 
     @Transactional
     public boolean deleteFileByPublicId(String fileUrl) {
-        try {
-            String publicId = getPublicIdFromUrl(fileUrl);
-            if (publicId == null) {
-                logger.error("Failed to extract public_id from URL: " + fileUrl);
-                return false;
-            }
-            String resourceType = getResourceTypeFromUrl(fileUrl);
-            cloudinary.uploader().destroy(publicId, ObjectUtils.asMap("resource_type", resourceType));
-            return true;
-
-        } catch (Exception e) {
-            logger.error("Failed to delete file: " + fileUrl, e);
-            return false;
-        }
+        markPendingDelete(fileUrl);
+        return true;
     }
 
-    private String getResourceTypeFromUrl(String url) {
-        if (url.contains("/image/")) {
-            return "image";
-        } else if (url.contains("/video/")) {
-            return "video";
-        } else if (url.contains("/raw/")) {
-            return "raw";
-        } else {
-            return "auto";
-        }
-    }
+    /**
+     * Orphan Media Cleanup Job: chỉ dọn dẹp các ảnh TEMPORARY hoặc PENDING_DELETE
+     * quá 24 giờ VÀ đã kiểm tra không còn bất kỳ bản ghi nào trong DB tham chiếu tới.
+     */
+    @Scheduled(fixedDelay = 3600000)
+    @Transactional
+    public void cleanupOrphanMediaAssets() {
+        LocalDateTime threshold = LocalDateTime.now().minusHours(24);
+        List<MediaAsset> candidates = new ArrayList<>();
+        candidates.addAll(mediaAssetRepository.findByStatusAndCreatedAtBefore(MediaAssetStatusEnum.TEMPORARY, threshold));
+        candidates.addAll(mediaAssetRepository.findByStatusAndUpdatedAtBefore(MediaAssetStatusEnum.PENDING_DELETE, threshold));
 
-    private String getPublicIdFromUrl(String url) {
-        String[] urlParts = url.split("/");
-        for (int i = 0; i < urlParts.length; i++) {
-            if (urlParts[i].startsWith("v") && urlParts[i].substring(1).matches("\\d+")) {
-                StringBuilder sb = new StringBuilder();
-                for (int j = i + 1; j < urlParts.length; j++) {
-                    sb.append(urlParts[j]).append("/");
+        for (MediaAsset asset : candidates) {
+            try {
+                if (storageService.isDefaultAsset(asset.getObjectKey())) {
+                    continue;
                 }
-                String path = sb.substring(0, sb.length() - 1);
-                return path.split("\\.")[0];
+                long refs = mediaAssetRepository.countActiveReferences(asset.getObjectKey());
+                if (refs > 0) {
+                    asset.setStatus(MediaAssetStatusEnum.ATTACHED);
+                    mediaAssetRepository.save(asset);
+                    continue;
+                }
+                String objectPath = stripBucketPrefix(asset.getBucket(), asset.getObjectKey());
+                storageService.delete(asset.getBucket(), objectPath);
+                mediaAssetRepository.delete(asset);
+            } catch (Exception e) {
+                logger.error("Không thể dọn dẹp media asset {}: {}", asset.getObjectKey(), e.getMessage());
             }
         }
-        return null;
+    }
+
+    private String normalizeCategory(String category) {
+        if (category == null || category.isBlank()) {
+            return "public";
+        }
+        String lower = category.trim().toLowerCase(Locale.ROOT);
+        if (lower.equals("avatar") || lower.equals("avatars") || lower.equals("user")) {
+            return "avatars";
+        }
+        if (lower.equals("accommodation") || lower.equals("accommodations") || lower.equals("room") || lower.equals("room-type")) {
+            return "accommodations";
+        }
+        return "public";
+    }
+
+    private String resolveBucket(String normalizedCategory) {
+        return switch (normalizedCategory) {
+            case "avatars" -> minioProperties.getBucket().getAvatars();
+            case "accommodations" -> minioProperties.getBucket().getAccommodations();
+            default -> minioProperties.getBucket().getPublic();
+        };
+    }
+
+    private String stripBucketPrefix(String bucket, String objectKey) {
+        String prefix = bucket + "/";
+        return objectKey.startsWith(prefix) ? objectKey.substring(prefix.length()) : objectKey;
     }
 }

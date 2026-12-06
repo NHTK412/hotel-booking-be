@@ -34,6 +34,7 @@ import com.example.hotelbooking.security.FirebaseTokenVerifier.VerifiedOAuthIden
 import com.example.hotelbooking.security.SessionTokenManager;
 import com.example.hotelbooking.security.SessionTokenManager.RotatedSession;
 import com.example.hotelbooking.security.jwt.JwtUtil;
+import com.example.hotelbooking.storage.StorageService;
 
 import jakarta.transaction.Transactional;
 
@@ -126,7 +127,7 @@ public class AuthService {
                 : (oauthLoginDTO.getName() != null && !oauthLoginDTO.getName().isBlank() ? oauthLoginDTO.getName() : "User");
         String avatarUrl = (verified.picture() != null && !verified.picture().isBlank())
                 ? verified.picture()
-                : "avt.png";
+                : StorageService.DEFAULT_AVATAR_KEY;
 
         Optional<UserAuthProvider> userAuthProviderOptional = userAuthProviderRepository
                 .findByTypeAndProviderUserId(oauthLoginDTO.getProvider(), uid);
@@ -197,7 +198,7 @@ public class AuthService {
         newUser.setRole(UserRoleEnum.ROLE_CUSTOMER);
         newUser.setIsActive(true);
         newUser.setGender(GenderEnum.OTHER);
-        newUser.setAvatarUrl("avt.png");
+        newUser.setAvatarUrl(StorageService.DEFAULT_AVATAR_KEY);
 
         userRepository.save(newUser);
 

@@ -115,7 +115,7 @@ public class AccommodationService {
                                         .accommodationName(accommodation.getAccommodationName())
                                         .address(accommodation.getAddress())
                                         .type(accommodation.getType())
-                                        .image(accommodation.getImage())
+                                        .image(resolveMediaUrl(accommodation.getImage()))
                                         .discountMinPricePerNight(discountMinPricePerNight == Double.MAX_VALUE ? 0.0
                                                         : discountMinPricePerNight)
                                         .averageRating(averageRating)
@@ -161,7 +161,7 @@ public class AccommodationService {
                                         .accommodationName(accommodation.getAccommodationName())
                                         .address(accommodation.getAddress())
                                         .type(accommodation.getType())
-                                        .image(accommodation.getImage())
+                                        .image(resolveMediaUrl(accommodation.getImage()))
                                         .averageRating(averageRating)
                                         .minPricePerNight(minPricePerNight == Double.MAX_VALUE ? 0.0 : minPricePerNight)
                                         .build();
@@ -232,6 +232,9 @@ public class AccommodationService {
                 }
 
                 accommodationRepository.save(accommodation);
+                if (accommodation.getImage() != null && !accommodation.getImage().isBlank()) {
+                        fileUploadService.markAttached(accommodation.getImage(), "ACCOMMODATION", accommodation.getAccommodationId());
+                }
 
                 return convertToDetailDTO(accommodation);
         }
@@ -242,6 +245,9 @@ public class AccommodationService {
 
                 accommodation.setIsDeleted(true);
                 accommodationRepository.save(accommodation);
+                if (accommodation.getImage() != null && !accommodation.getImage().isBlank()) {
+                        fileUploadService.markAttached(accommodation.getImage(), "ACCOMMODATION", accommodation.getAccommodationId());
+                }
 
                 return convertToDetailDTO(accommodation);
         }
@@ -252,6 +258,9 @@ public class AccommodationService {
 
                 accommodation.setIsDeleted(false);
                 accommodationRepository.save(accommodation);
+                if (accommodation.getImage() != null && !accommodation.getImage().isBlank()) {
+                        fileUploadService.markAttached(accommodation.getImage(), "ACCOMMODATION", accommodation.getAccommodationId());
+                }
 
                 return convertToDetailDTO(accommodation);
         }
@@ -313,12 +322,10 @@ public class AccommodationService {
                 if (accommodationRequestDTO.getImage() != null && !accommodationRequestDTO.getImage().isBlank()) {
                         String oldImage = accommodation.getImage();
                         if (oldImage != null && !oldImage.equals(accommodationRequestDTO.getImage())) {
-                                try {
-                                        fileUploadService.deleteFile(oldImage);
-                                } catch (Exception ignored) {
-                                }
+                                fileUploadService.markPendingDelete(oldImage);
                         }
                         accommodation.setImage(accommodationRequestDTO.getImage());
+                        fileUploadService.markAttached(accommodationRequestDTO.getImage(), "ACCOMMODATION", accommodation.getAccommodationId());
                 }
 
                 accommodation.setType(accommodationRequestDTO.getType());
@@ -330,6 +337,14 @@ public class AccommodationService {
 
         private void ensureHostHasAccommodation(UserAuthProvider userAuthProvider, Long accommodationId) {
                 AccommodationAccessValidator.requireActiveManager(userAuthProvider, accommodationId);
+        }
+
+        private String resolveMediaUrl(String raw) {
+                if (raw == null || raw.isBlank()) {
+                        return null;
+                }
+                String resolved = fileUploadService.resolvePublicUrl(raw);
+                return resolved != null ? resolved : raw;
         }
 
         private AccommodationDetailDTO convertToDetailDTO(Accommodation accommodation) {
@@ -354,7 +369,7 @@ public class AccommodationService {
                                 .city(accommodation.getCity())
                                 .latitude(accommodation.getLatitude())
                                 .longitude(accommodation.getLongitude())
-                                .image(accommodation.getImage())
+                                .image(resolveMediaUrl(accommodation.getImage()))
                                 .type(accommodation.getType())
                                 .isFavorite(isFavorite)
                                 .isDeleted(accommodation.getIsDeleted())
@@ -487,7 +502,7 @@ public class AccommodationService {
                                 .accommodationName(accommodation.getAccommodationName())
                                 .address(accommodation.getAddress())
                                 .type(accommodation.getType())
-                                .image(accommodation.getImage())
+                                .image(resolveMediaUrl(accommodation.getImage()))
                                 .averageRating(averageRating)
                                 .minPricePerNight(minPricePerNight == Double.MAX_VALUE ? 0.0 : minPricePerNight)
                                 .discountMinPricePerNight(discountMinPricePerNight == Double.MAX_VALUE ? 0.0
@@ -506,7 +521,7 @@ public class AccommodationService {
                                 .address(accommodation.getAddress())
                                 .type(accommodation.getType())
                                 .staffRole(staffRole)
-                                .image(accommodation.getImage())
+                                .image(resolveMediaUrl(accommodation.getImage()))
                                 .lat(accommodation.getLatitude())
                                 .lng(accommodation.getLongitude())
                                 .isDeleted(accommodation.getIsDeleted())
