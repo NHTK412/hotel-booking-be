@@ -44,7 +44,7 @@ public class Room extends BaseEntity {
     @Column(name = "isDeleted", nullable = false)
     private Boolean isDeleted = false;
 
-    @ManyToOne
+    @ManyToOne(fetch = jakarta.persistence.FetchType.LAZY)
     @JoinColumn(name = "roomtypeId", nullable = false)
     private RoomType roomType;
 

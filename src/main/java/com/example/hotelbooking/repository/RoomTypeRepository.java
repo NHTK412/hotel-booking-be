@@ -21,7 +21,7 @@ public interface RoomTypeRepository extends JpaRepository<RoomType, Long> {
             JOIN rt.rooms r
             JOIN a.location l
             WHERE
-                l.locationId = :locationId
+                (:locationId IS NULL OR l.locationId = :locationId)
                 AND rt.isDeleted = false
                 AND rt.status = com.example.hotelbooking.enums.StatusEnum.ACTIVE
                 AND a.isDeleted = false
@@ -34,7 +34,11 @@ public interface RoomTypeRepository extends JpaRepository<RoomType, Long> {
                         SELECT 1
                         FROM Booking b
                         WHERE b.room = r
-                            AND b.status != com.example.hotelbooking.enums.BookingStatusEnum.CANCELED
+                            AND b.status IN (
+                                com.example.hotelbooking.enums.BookingStatusEnum.WAITING_FOR_PAYMENT,
+                                com.example.hotelbooking.enums.BookingStatusEnum.CONFIRMED,
+                                com.example.hotelbooking.enums.BookingStatusEnum.CHECKED_IN
+                            )
                             AND NOT (
                                 b.checkOutAt <= :checkInAt
                                 OR b.checkInAt >= :checkOutAt

@@ -1,5 +1,7 @@
 package com.example.hotelbooking.service;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collections;
@@ -42,6 +44,7 @@ import com.example.hotelbooking.repository.UserRepository;
 import com.example.hotelbooking.security.AccommodationAccessValidator;
 import com.example.hotelbooking.statemachine.BookingStateMachine;
 import com.example.hotelbooking.util.BookingPolicyConstants;
+import com.example.hotelbooking.util.PaginationUtil;
 import com.google.firebase.messaging.FirebaseMessagingException;
 
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -154,18 +157,28 @@ public class BookingService {
                 booking.setCheckInAt(checkInAt);
                 booking.setCheckOutAt(checkOutAt);
 
-                Integer numOfNights = (int) (bookingRequestDTO.getCheckOutDate().toEpochDay()
-                                - bookingRequestDTO.getCheckInDate().toEpochDay());
-                Double originalPrice = lockedRoom.getRoomType().getPrice() * numOfNights;
-
-                booking.setOriginalPrice(originalPrice);
-                Double discount = lockedRoom.getRoomType().getDiscount();
-                if (discount == null) {
-                        discount = 0.0;
+                BigDecimal unitPrice = BigDecimal.valueOf(lockedRoom.getRoomType().getPrice())
+                                .setScale(2, RoundingMode.HALF_UP);
+                BigDecimal originalPriceBd = unitPrice.multiply(BigDecimal.valueOf(numOfNightsLong))
+                                .setScale(2, RoundingMode.HALF_UP);
+                BigDecimal discountPercent = lockedRoom.getRoomType().getDiscount() != null
+                                ? BigDecimal.valueOf(lockedRoom.getRoomType().getDiscount())
+                                : BigDecimal.ZERO;
+                if (discountPercent.compareTo(BigDecimal.ZERO) < 0) {
+                        discountPercent = BigDecimal.ZERO;
+                } else if (discountPercent.compareTo(BigDecimal.valueOf(100)) > 0) {
+                        discountPercent = BigDecimal.valueOf(100);
                 }
-                booking.setDiscountedPrice(discount);
-                Double finalPrice = booking.getOriginalPrice() - (booking.getOriginalPrice() * discount / 100);
-                booking.setFinalPrice(finalPrice);
+                BigDecimal discountAmount = originalPriceBd
+                                .multiply(discountPercent)
+                                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+                BigDecimal finalPriceBd = originalPriceBd.subtract(discountAmount)
+                                .max(BigDecimal.ZERO)
+                                .setScale(2, RoundingMode.HALF_UP);
+
+                booking.setOriginalPrice(originalPriceBd.doubleValue());
+                booking.setDiscountedPrice(discountPercent.doubleValue());
+                booking.setFinalPrice(finalPriceBd.doubleValue());
                 booking.setStatus(BookingStatusEnum.WAITING_FOR_PAYMENT);
                 booking.setExpiredAt(LocalDateTime.now(BookingPolicyConstants.SYSTEM_ZONE_ID)
                                 .plusMinutes(BookingPolicyConstants.BOOKING_HOLD_TIMEOUT_MINUTES));
@@ -212,7 +225,7 @@ public class BookingService {
 
                 requireOperationalAccess(userAuthProvider, accommodationId);
 
-                Pageable pageable = PageRequest.of(page, size);
+                Pageable pageable = PaginationUtil.of(page, size);
 
                 Page<Booking> bookingsPage = bookingRepository
                                 .findByRoom_RoomType_Accommodation_AccommodationId(accommodationId, pageable);
@@ -300,7 +313,7 @@ public class BookingService {
                 UserAuthProvider userAuthProvider = userAuthProviderRepository.findByProviderUserId(providerId)
                                 .orElseThrow(() -> new NotFoundException("User auth provider not found"));
 
-                Pageable pageable = PageRequest.of(page, size);
+                Pageable pageable = PaginationUtil.of(page, size);
 
                 LocalDateTime start = null;
                 LocalDateTime end = null;
@@ -362,7 +375,7 @@ public class BookingService {
 
                 requireOperationalAccess(userAuthProvider, accommodationId);
 
-                Pageable pageable = PageRequest.of(page, size);
+                Pageable pageable = PaginationUtil.of(page, size);
 
                 Page<Booking> bookingsPage = bookingRepository
                                 .findBookingsByHost(accommodationId, status, pageable);
@@ -379,7 +392,7 @@ public class BookingService {
                                 .orElseThrow(() -> new NotFoundException("User auth provider not found"));
 
                 if (userAuthProvider.getUser() != null && userAuthProvider.getUser().getRole() == UserRoleEnum.ROLE_ADMIN) {
-                        Pageable pageable = PageRequest.of(page, size);
+                        Pageable pageable = PaginationUtil.of(page, size);
                         Page<Booking> bookingsPage = (accommodationId != null)
                                         ? bookingRepository.findBookingsByHost(accommodationId, status, pageable)
                                         : bookingRepository.findAll(pageable);
@@ -399,7 +412,7 @@ public class BookingService {
                         return List.of();
                 }
 
-                Pageable pageable = PageRequest.of(page, size);
+                Pageable pageable = PaginationUtil.of(page, size);
                 Page<Booking> bookingsPage;
 
                 if (accommodationId != null) {

@@ -35,7 +35,7 @@ public class Payment extends BaseEntity {
     @Column(name = "paymentId")
     private Long paymentId;
 
-    @ManyToOne
+    @ManyToOne(fetch = jakarta.persistence.FetchType.LAZY)
     @JoinColumn(name = "bookingId", nullable = false)
     private Booking booking;
 

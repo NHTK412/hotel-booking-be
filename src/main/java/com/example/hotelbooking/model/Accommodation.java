@@ -86,7 +86,7 @@ public class Accommodation extends BaseEntity {
     @Column(name = "geohash", length = 12)
     private String geohash;
 
-    @ManyToOne
+    @ManyToOne(fetch = jakarta.persistence.FetchType.LAZY)
     @JoinColumn(name = "locationId", nullable = false)
     private Location location;
 }

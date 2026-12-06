@@ -22,10 +22,12 @@ import com.example.hotelbooking.dto.accommodation.AccommodationDetailDTO;
 import com.example.hotelbooking.dto.accommodation.AccommodationInfoHostDTO;
 import com.example.hotelbooking.dto.accommodation.AccommodationRequestDTO;
 import com.example.hotelbooking.dto.accommodation.AccommodationSummaryDTO;
+import com.example.hotelbooking.dto.common.PagedResponse;
 import com.example.hotelbooking.enums.AccommodationTypeEnum;
 import com.example.hotelbooking.security.CustomUserDetails;
 import com.example.hotelbooking.service.AccommodationService;
 import com.example.hotelbooking.util.ApiResponse;
+import com.example.hotelbooking.util.PaginationUtil;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -59,7 +61,7 @@ public class AccommodationController {
                 }
 
                 List<AccommodationSummaryDTO> accommodationSummaryDTOs = accommodationService
-                                .getAllAccommodation(PageRequest.of(page, size), type, locationId, sortBy, includeDeleted);
+                                .getAllAccommodation(PaginationUtil.of(page, size), type, locationId, sortBy, includeDeleted);
 
                 ApiResponse<List<AccommodationSummaryDTO>> response = new ApiResponse<>(true,
                                 "Lấy danh sách khách sạn thành công",
@@ -180,7 +182,7 @@ public class AccommodationController {
                 String providerId = customerUserDetails.getUsername();
 
                 List<AccommodationSummaryDTO> accommodationSummaryDTOs = accommodationService
-                                .getAllByFavorite(PageRequest.of(page, size), providerId);
+                                .getAllByFavorite(PaginationUtil.of(page, size), providerId);
 
                 ApiResponse<List<AccommodationSummaryDTO>> response = new ApiResponse<>(true,
                                 "Lấy danh sách yêu thích thành công",
@@ -235,12 +237,34 @@ public class AccommodationController {
                         @RequestParam(defaultValue = "10") Integer size) {
 
                 List<AccommodationSummaryDTO> accommodationSummaryDTOs = accommodationService
-                                .searchAccommodations(keyword, PageRequest.of(page, size));
+                                .searchAccommodations(keyword, PaginationUtil.of(page, size));
 
                 ApiResponse<List<AccommodationSummaryDTO>> response = new ApiResponse<>(true,
                                 "Tìm kiếm khách sạn thành công",
                                 accommodationSummaryDTOs);
 
                 return ResponseEntity.ok(response);
+        }
+
+        @Operation(summary = "Tìm kiếm khách sạn chuẩn phân trang PagedResponse (Công khai)", description = "Trả về PagedResponse kèm metadata phân trang (0-based, tối đa 50 phần tử/trang)")
+        @GetMapping("/paged")
+        public ResponseEntity<ApiResponse<PagedResponse<AccommodationSummaryDTO>>> getAccommodationsPaged(
+                        @AuthenticationPrincipal CustomUserDetails userDetails,
+                        @RequestParam(defaultValue = "0") Integer page,
+                        @RequestParam(defaultValue = "10") Integer size,
+                        @RequestParam(required = false) AccommodationTypeEnum type,
+                        @RequestParam(required = false) Long locationId,
+                        @RequestParam(required = false) Boolean sortBy,
+                        @RequestParam(required = false, defaultValue = "false") Boolean includeDeleted) {
+                if (Boolean.TRUE.equals(includeDeleted)
+                                && !com.example.hotelbooking.security.AccommodationAccessValidator.hasAdminAuthority(userDetails)) {
+                        throw new com.example.hotelbooking.exception.AccessDeniedException(
+                                        "Chỉ Quản trị viên (Admin) mới có quyền xem cơ sở lưu trú đã khóa hoặc xóa mềm.");
+                }
+                var pageable = PaginationUtil.of(page, size);
+                List<AccommodationSummaryDTO> items = accommodationService.getAllAccommodation(
+                                pageable, type, locationId, sortBy, includeDeleted);
+                return ResponseEntity.ok(new ApiResponse<>(true, "Lấy danh sách khách sạn phân trang thành công",
+                                PagedResponse.of(items, pageable.getPageNumber(), pageable.getPageSize(), items.size())));
         }
 }
