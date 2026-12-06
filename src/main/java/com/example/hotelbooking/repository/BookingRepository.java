@@ -143,6 +143,11 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
                         SELECT COUNT(b)
                         FROM Booking b
                         WHERE b.room.roomType.accommodation.accommodationId = :accommodationId
+                          AND b.status IN (
+                                com.example.hotelbooking.enums.BookingStatusEnum.PENDING,
+                                com.example.hotelbooking.enums.BookingStatusEnum.CHECKED_IN,
+                                com.example.hotelbooking.enums.BookingStatusEnum.CHECKED_OUT
+                          )
                           AND b.checkInAt >= :start
                           AND b.checkInAt < :end
                         """)
@@ -165,12 +170,12 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
                         @Param("end") LocalDateTime end);
 
         @Query(nativeQuery = true, value = """
-                        SELECT COALESCE(SUM(DATEDIFF(b.check_out_at, b.check_in_at)), 0)
+                        SELECT COALESCE(SUM(DATEDIFF(DATE(b.check_out_at), DATE(b.check_in_at))), 0)
                         FROM bookings b
                         INNER JOIN rooms r ON b.room_id = r.room_id
                         INNER JOIN room_types rt ON r.roomtype_id = rt.roomtype_id
                         WHERE rt.accommodation_id = :accommodationId
-                          AND b.status != 'CANCELED'
+                          AND b.status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT')
                           AND b.check_in_at >= :start
                           AND b.check_out_at <= :end
                         """)
@@ -181,11 +186,11 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
 
         @Query(nativeQuery = true, value = """
                         SELECT
-                                SUM(CASE WHEN b.status = 'CHECKED_OUT' THEN 1 ELSE 0 END) AS completedBookings,
-                                SUM(CASE WHEN b.status = 'CANCELED' THEN 1 ELSE 0 END) AS canceledBookings,
-                                SUM(CASE WHEN b.status = 'CHECKED_OUT' THEN b.final_price ELSE 0 END) AS totalRevenue,
-                                AVG(CASE WHEN b.status = 'CHECKED_OUT' THEN b.final_price ELSE NULL END) AS averageBookingValue,
-                                SUM(DATEDIFF(b.check_out_at, b.check_in_at)) AS totalNights
+                                COALESCE(SUM(CASE WHEN b.status = 'CHECKED_OUT' THEN 1 ELSE 0 END), 0) AS completedBookings,
+                                COALESCE(SUM(CASE WHEN b.status = 'CANCELED' THEN 1 ELSE 0 END), 0) AS canceledBookings,
+                                COALESCE(SUM(CASE WHEN b.status = 'CHECKED_OUT' THEN b.final_price ELSE 0 END), 0) AS totalRevenue,
+                                COALESCE(AVG(CASE WHEN b.status = 'CHECKED_OUT' THEN b.final_price ELSE NULL END), 0) AS averageBookingValue,
+                                COALESCE(SUM(CASE WHEN b.status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT') THEN DATEDIFF(DATE(b.check_out_at), DATE(b.check_in_at)) ELSE 0 END), 0) AS totalNights
                         FROM bookings b
                         INNER JOIN rooms r ON b.room_id = r.room_id
                         INNER JOIN room_types rt ON r.roomtype_id = rt.roomtype_id
@@ -204,9 +209,9 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
                         SELECT
                                 rt.roomtype_id AS roomTypeId,
                                 rt.name AS roomTypeName,
-                                COUNT(b.booking_id) AS totalBookings,
-                                SUM(CASE WHEN b.status = 'CHECKED_OUT' THEN b.final_price ELSE 0 END) AS totalRevenue,
-                                AVG(CASE WHEN b.status = 'CHECKED_OUT' THEN b.final_price ELSE NULL END) AS averagePrice
+                                COUNT(CASE WHEN b.status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT') THEN b.booking_id ELSE NULL END) AS totalBookings,
+                                COALESCE(SUM(CASE WHEN b.status = 'CHECKED_OUT' THEN b.final_price ELSE 0 END), 0) AS totalRevenue,
+                                COALESCE(AVG(CASE WHEN b.status = 'CHECKED_OUT' THEN b.final_price ELSE NULL END), 0) AS averagePrice
                         FROM bookings b
                         INNER JOIN rooms r ON b.room_id = r.room_id
                         INNER JOIN room_types rt ON r.roomtype_id = rt.roomtype_id
@@ -224,6 +229,9 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
         List<Booking> findByStatusAndExpiredAtBefore(BookingStatusEnum status, LocalDateTime dateTime);
 
         List<Booking> findByStatusAndCheckInAtBefore(BookingStatusEnum status, LocalDateTime dateTime);
+
+        List<Booking> findByStatusInAndCheckInAtGreaterThanEqualAndCheckInAtLessThan(
+                        List<BookingStatusEnum> statuses, LocalDateTime start, LocalDateTime end);
 
         @Query(nativeQuery = true, value = """
                         SELECT MONTH(b.check_in_at) AS month, COUNT(*) AS totalBookings
