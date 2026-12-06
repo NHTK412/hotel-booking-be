@@ -64,6 +64,12 @@ public class BookingService {
         private final FcmService fcmService;
         private final VoucherService voucherService;
 
+        @org.springframework.beans.factory.annotation.Autowired(required = false)
+        private org.springframework.context.ApplicationEventPublisher eventPublisher;
+
+        @org.springframework.beans.factory.annotation.Autowired(required = false)
+        private NotificationService notificationService;
+
         public BookingService(BookingRepository bookingRepository, RoomTypeRepository roomTypeRepository,
                         RoomRepository roomRepository, UserRepository userRepository,
                         UserAuthProviderRepository userAuthProviderRepository, FcmService fcmService,
@@ -207,6 +213,15 @@ public class BookingService {
                                         .setScale(2, RoundingMode.HALF_UP);
                         booking.setFinalPrice(afterVoucher.doubleValue());
                         bookingRepository.save(booking);
+                }
+
+                if (eventPublisher != null) {
+                        eventPublisher.publishEvent(new com.example.hotelbooking.event.BookingCreatedEvent(
+                                        booking.getBookingId(),
+                                        user.getId(),
+                                        lockedRoom.getRoomType().getAccommodation().getAccommodationName(),
+                                        lockedRoom.getRoomType().getName(),
+                                        booking.getFinalPrice()));
                 }
 
                 return mapToBookingDetailDTO(booking, appliedVoucherCode, voucherDiscountAmount);
@@ -719,6 +734,15 @@ public class BookingService {
                         if (voucherService != null) {
                                 voucherService.releaseVoucherForBooking(booking.getBookingId(), "BOOKING_EXPIRED");
                         }
+                        if (eventPublisher != null && booking.getUser() != null) {
+                                String accName = (booking.getRoom() != null
+                                                && booking.getRoom().getRoomType() != null
+                                                && booking.getRoom().getRoomType().getAccommodation() != null)
+                                                                ? booking.getRoom().getRoomType().getAccommodation().getAccommodationName()
+                                                                : "";
+                                eventPublisher.publishEvent(new com.example.hotelbooking.event.BookingExpiredEvent(
+                                                booking.getBookingId(), booking.getUser().getId(), accName));
+                        }
                 }
 
                 bookingRepository.saveAll(expiredBookings);
@@ -736,15 +760,30 @@ public class BookingService {
                                                 List.of(BookingStatusEnum.CONFIRMED), todayStart, todayEnd);
 
                 for (Booking booking : todayCheckIns) {
-                        if (booking.getUser() != null && booking.getUser().getDevices() != null
+                        String title = "Reminder: Upcoming Check-in Today";
+                        String body = "Dear " + booking.getCustomerName()
+                                        + ", your check-in for booking ID "
+                                        + booking.getBookingId()
+                                        + " is scheduled for today. Please be prepared!";
+                        if (notificationService != null && booking.getUser() != null) {
+                                try {
+                                        notificationService.createAndDispatch(
+                                                        booking.getUser().getId(),
+                                                        com.example.hotelbooking.enums.NotificationTypeEnum.CHECKIN_REMINDER,
+                                                        title,
+                                                        body,
+                                                        "BOOKING",
+                                                        booking.getBookingId());
+                                } catch (Exception ex) {
+                                        log.error("Không thể lưu/gửi thông báo nhắc Check-in cho booking {}: {}",
+                                                        booking.getBookingId(), ex.getMessage());
+                                }
+                        } else if (booking.getUser() != null && booking.getUser().getDevices() != null
                                         && !booking.getUser().getDevices().isEmpty()) {
                                 try {
                                         fcmService.sendNotification(
-                                                        "Reminder: Upcoming Check-in Today",
-                                                        "Dear " + booking.getCustomerName()
-                                                                        + ", your check-in for booking ID "
-                                                                        + booking.getBookingId()
-                                                                        + " is scheduled for today. Please be prepared!",
+                                                        title,
+                                                        body,
                                                         booking.getUser().getDevices().getLast().getFcmToken());
                                 } catch (Exception ex) {
                                         log.error("Không thể gửi thông báo nhắc Check-in cho booking {}: {}",

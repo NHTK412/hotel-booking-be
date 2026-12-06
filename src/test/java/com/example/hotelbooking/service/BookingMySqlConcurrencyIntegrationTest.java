@@ -132,6 +132,7 @@ class BookingMySqlConcurrencyIntegrationTest {
         }
         jdbcTemplate.update("DELETE FROM room_types WHERE roomtype_id = ?", f.roomTypeId());
         jdbcTemplate.update("DELETE FROM accommodations WHERE accommodation_id = ?", f.accId());
+        jdbcTemplate.update("DELETE FROM notifications WHERE user_id = ?", f.userId());
         jdbcTemplate.update("DELETE FROM user_auth_provider WHERE user_id = ?", f.userId());
         jdbcTemplate.update("DELETE FROM users WHERE id = ?", f.userId());
     }

@@ -241,6 +241,7 @@ class VoucherMySqlConcurrencyIntegrationTest {
             jdbcTemplate.update("DELETE FROM accommodations WHERE accommodation_id = ?", acc.getAccommodationId());
             jdbcTemplate.update("DELETE FROM locations WHERE location_id = ?", loc.getLocationId());
             for (Long uid : userIds) {
+                jdbcTemplate.update("DELETE FROM notifications WHERE user_id = ?", uid);
                 jdbcTemplate.update("DELETE FROM user_auth_provider WHERE user_id = ?", uid);
                 jdbcTemplate.update("DELETE FROM users WHERE id = ?", uid);
             }
