@@ -35,6 +35,7 @@ import com.example.hotelbooking.enums.BookingStatusEnum;
 import com.example.hotelbooking.exception.GlobalExceptionHandler;
 import com.example.hotelbooking.security.CustomUserDetails;
 import com.example.hotelbooking.service.BookingService;
+import com.example.hotelbooking.service.RefundService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 
@@ -47,6 +48,9 @@ class BookingControllerIntegrationTest {
 
     @Mock
     private BookingService bookingService;
+
+    @Mock
+    private RefundService refundService;
 
     @InjectMocks
     private BookingController bookingController;

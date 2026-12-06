@@ -21,9 +21,12 @@ import com.example.hotelbooking.dto.booking.BookingDetailDTO;
 import com.example.hotelbooking.dto.booking.BookingReportMonthDTO;
 import com.example.hotelbooking.dto.booking.BookingRequestDTO;
 import com.example.hotelbooking.dto.booking.BookingSummaryDTO;
+import com.example.hotelbooking.dto.refund.CancelBookingRequestDTO;
+import com.example.hotelbooking.dto.refund.CancelPreviewResponseDTO;
 import com.example.hotelbooking.enums.BookingStatusEnum;
 import com.example.hotelbooking.security.CustomUserDetails;
 import com.example.hotelbooking.service.BookingService;
+import com.example.hotelbooking.service.RefundService;
 import com.example.hotelbooking.util.ApiResponse;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -36,9 +39,11 @@ import jakarta.validation.Valid;
 public class BookingController {
 
         private final BookingService bookingService;
+        private final RefundService refundService;
 
-        public BookingController(BookingService bookingService) {
+        public BookingController(BookingService bookingService, RefundService refundService) {
                 this.bookingService = bookingService;
+                this.refundService = refundService;
         }
 
         @Operation(summary = "Tạo đơn đặt phòng mới (Khách hàng)", description = "Khách hàng tạo đơn đặt phòng theo ngày Check-in/Check-out và thông tin liên hệ")
@@ -133,20 +138,45 @@ public class BookingController {
                 return ResponseEntity.ok(response);
         }
 
-        @Operation(summary = "Hủy đơn đặt phòng (Khách hàng)", description = "Khách hàng thực hiện hủy phòng cho đơn đặt đang chờ hoặc đã thanh toán")
+        @Operation(summary = "Xem trước mức hoàn tiền khi hủy đơn (Khách hàng)", description = "Tính toán tỷ lệ và số tiền được hoàn theo chính sách 48h / 24h / <24h")
+        @PreAuthorize("hasRole('CUSTOMER')")
+        @GetMapping("/{bookingId}/cancel-preview")
+        public ResponseEntity<ApiResponse<CancelPreviewResponseDTO>> previewCancelBooking(
+                        @AuthenticationPrincipal CustomUserDetails customerUserDetails,
+                        @PathVariable Long bookingId) {
+                CancelPreviewResponseDTO preview = refundService.previewCancel(
+                                customerUserDetails.getUsername(), bookingId);
+                return ResponseEntity.ok(new ApiResponse<>(true, "Lấy thông tin hoàn tiền dự kiến thành công", preview));
+        }
+
+        @Operation(summary = "Hủy đơn đặt phòng (Khách hàng)", description = "Khách hàng thực hiện hủy phòng theo chính sách hoàn tiền theo bậc")
         @PreAuthorize("hasRole('CUSTOMER')")
         @PatchMapping("/{bookingId}/cancel")
         public ResponseEntity<ApiResponse<BookingDetailDTO>> cancelBooking(
                         @AuthenticationPrincipal CustomUserDetails customerUserDetails,
-                        @PathVariable Long bookingId) {
+                        @PathVariable Long bookingId,
+                        @RequestBody(required = false) CancelBookingRequestDTO request) {
 
                 String username = customerUserDetails.getUsername();
-                BookingDetailDTO bookingDetailDTO = bookingService.cancelBookingByCustomer(username, bookingId);
+                BookingDetailDTO bookingDetailDTO = refundService.cancelBookingByCustomer(username, bookingId, request);
 
                 ApiResponse<BookingDetailDTO> response = new ApiResponse<>(true, "Hủy đơn đặt phòng thành công",
                                 bookingDetailDTO);
 
                 return ResponseEntity.ok(response);
+        }
+
+        @Operation(summary = "Chủ khách sạn / Admin hủy đơn đặt phòng (Hoàn tiền 100%)", description = "Bắt buộc nhập lý do; tạo yêu cầu hoàn tiền 100% bảo vệ khách hàng")
+        @PreAuthorize("hasAnyRole('ADMIN', 'HOST')")
+        @PostMapping("/{bookingId}/cancel-by-host")
+        public ResponseEntity<ApiResponse<BookingDetailDTO>> cancelBookingByHost(
+                        @AuthenticationPrincipal CustomUserDetails customerUserDetails,
+                        @PathVariable Long bookingId,
+                        @RequestBody CancelBookingRequestDTO request) {
+                String reason = request != null ? request.getReason() : null;
+                BookingDetailDTO bookingDetailDTO = refundService.cancelBookingByHost(
+                                customerUserDetails.getProviderId(), bookingId, reason);
+                return ResponseEntity.ok(new ApiResponse<>(true, "Hủy đơn và tạo yêu cầu hoàn tiền 100% thành công", bookingDetailDTO));
         }
 
         @Operation(summary = "Lấy danh sách đơn đặt phòng của Host (Chọn cơ sở hoặc tất cả)", description = "Lấy danh sách đơn đặt phòng thuộc cơ sở được chọn hoặc tất cả cơ sở do Host quản lý, hỗ trợ lọc theo trạng thái")
