@@ -40,6 +40,7 @@ import com.example.hotelbooking.model.Room;
 import com.example.hotelbooking.model.RoomType;
 import com.example.hotelbooking.model.User;
 import com.example.hotelbooking.model.UserAuthProvider;
+import com.example.hotelbooking.payment.PaymentGatewayFactory;
 import com.example.hotelbooking.repository.AccommodationRepository;
 import com.example.hotelbooking.repository.BookingRepository;
 import com.example.hotelbooking.repository.DeviceRepository;
@@ -54,10 +55,11 @@ import com.example.hotelbooking.service.BookingService;
 import com.example.hotelbooking.service.DeviceService;
 import com.example.hotelbooking.service.FcmService;
 import com.example.hotelbooking.service.FileUploadService;
-import com.example.hotelbooking.service.MailService;
+import com.example.hotelbooking.service.RefundService;
 import com.example.hotelbooking.service.RoomTypeService;
 import com.example.hotelbooking.service.UserService;
 import com.example.hotelbooking.service.ZaloPayService;
+import org.springframework.context.ApplicationEventPublisher;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("Unit Tests for IDOR Patches & 4-Role RBAC Matrix (HBV2-10)")
@@ -76,10 +78,13 @@ class RbacAndIdorSecurityTest {
     private PaymentRepository paymentRepository;
 
     @Mock
-    private MailService mailService;
+    private PaymentGatewayFactory paymentGatewayFactory;
 
     @Mock
-    private ZaloPayProperties zaloPayProperties;
+    private RefundService refundService;
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     @Mock
     private DeviceRepository deviceRepository;
@@ -221,11 +226,11 @@ class RbacAndIdorSecurityTest {
         assertThrows(AccessDeniedException.class,
                 () -> zaloPayService.createOrder(99L, "attacker@test.com", req));
 
-        // Chính chủ nhưng đơn đã quá hạn giữ chỗ -> tự hủy đơn & trả 409
+        // Chính chủ nhưng đơn đã quá hạn giữ chỗ -> tự chuyển EXPIRED & trả 409
         booking.setExpiredAt(LocalDateTime.now().minusSeconds(10));
         assertThrows(ConflictException.class,
                 () -> zaloPayService.createOrder(10L, "owner@test.com", req));
-        assertEquals(BookingStatusEnum.CANCELED, booking.getStatus());
+        assertEquals(BookingStatusEnum.EXPIRED, booking.getStatus());
         verify(bookingRepository).save(booking);
     }
 

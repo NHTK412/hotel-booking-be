@@ -88,7 +88,9 @@ public class SecurityConfig {
                                                 "/v3/api-docs/**",
                                                 "/images/**")
                                 .permitAll()
-                                .requestMatchers(org.springframework.http.HttpMethod.POST, "/zalopay/callback")
+                                .requestMatchers(org.springframework.http.HttpMethod.POST,
+                                                "/zalopay/callback",
+                                                "/payments/zalopay/callback")
                                 .permitAll()
                                 .requestMatchers(
                                                 "/accommodations/my",

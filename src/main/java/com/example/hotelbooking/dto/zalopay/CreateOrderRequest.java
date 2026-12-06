@@ -1,12 +1,10 @@
 package com.example.hotelbooking.dto.zalopay;
 
+import com.example.hotelbooking.enums.ProviderEnum;
+
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
-/**
- * DTO (Data Transfer Object) chứa thông tin yêu cầu tạo đơn hàng ZaloPay
- * Class này được sử dụng để nhận dữ liệu từ client khi gọi API tạo đơn hàng
- */
 @Data
 public class CreateOrderRequest {
 
@@ -14,4 +12,8 @@ public class CreateOrderRequest {
     private Long bookingId;
 
     private String description;
+
+    private String idempotencyKey;
+
+    private ProviderEnum provider = ProviderEnum.ZALOPAY;
 }

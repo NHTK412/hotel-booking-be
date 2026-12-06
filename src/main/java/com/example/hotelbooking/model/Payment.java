@@ -55,4 +55,10 @@ public class Payment extends BaseEntity {
 
     @Column(name = "rawCallbackData", columnDefinition = "TEXT")
     private String rawCallbackData; // JSON
+
+    @Column(name = "idempotency_key", length = 128)
+    private String idempotencyKey;
+
+    @Column(name = "order_url", length = 1000)
+    private String orderUrl;
 }
