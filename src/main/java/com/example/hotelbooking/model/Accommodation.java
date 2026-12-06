@@ -49,6 +49,13 @@ public class Accommodation extends BaseEntity {
     @Column(name = "deleted_by")
     private Long deletedBy;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "approval_status", nullable = false, columnDefinition = "ENUM('PENDING','APPROVED','REJECTED','SUSPENDED')")
+    private com.example.hotelbooking.enums.ApprovalStatusEnum approvalStatus = com.example.hotelbooking.enums.ApprovalStatusEnum.APPROVED;
+
+    @Column(name = "approval_reason", length = 500)
+    private String approvalReason;
+
     @Column(name = "accommodationName", nullable = false)
     private String accommodationName;
 
