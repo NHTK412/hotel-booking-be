@@ -57,3 +57,8 @@ zalopay.redirect-url=hotelbooking://payment-result
 management.endpoints.web.exposure.include=health,info,metrics,prometheus
 management.endpoint.health.probes.enabled=true
 management.endpoint.health.show-details=when_authorized
+
+
+# Optional Demo Mock Data Seeder (chỉ chạy khi MOCK_DATA=true và DB chưa có khách sạn)
+app.mock-data.enabled=${MOCK_DATA:false}
+app.mock-data.password=${MOCK_DATA_PASSWORD:Demo@123456}
