@@ -170,6 +170,21 @@ public class VoucherService {
         voucherRepository.save(voucher);
     }
 
+    @Transactional
+    public VoucherResponseDTO restoreVoucher(String providerId, Long voucherId) {
+        UserAuthProvider auth = resolveAuth(providerId);
+        Voucher voucher = voucherRepository.findById(voucherId)
+                .filter(v -> Boolean.TRUE.equals(v.getIsDeleted()))
+                .orElseThrow(() -> new NotFoundException("Không tìm thấy voucher đã xóa với ID: " + voucherId));
+
+        authorizeVoucherManagement(auth, voucher);
+
+        voucher.setIsDeleted(false);
+        voucher.setDeletedAt(null);
+        voucher.setStatus(StatusEnum.ACTIVE);
+        return toDto(voucherRepository.save(voucher));
+    }
+
     @Transactional(readOnly = true)
     public PagedResponse<VoucherResponseDTO> listAvailableVouchers(Long accommodationId, int page, int size) {
         Pageable pageable = PaginationUtil.of(page, size);
@@ -183,13 +198,19 @@ public class VoucherService {
     @Transactional(readOnly = true)
     public PagedResponse<VoucherResponseDTO> listManagedVouchers(
             String providerId, Long accommodationId, int page, int size) {
+        return listManagedVouchers(providerId, accommodationId, false, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public PagedResponse<VoucherResponseDTO> listManagedVouchers(
+            String providerId, Long accommodationId, boolean isDeleted, int page, int size) {
         UserAuthProvider auth = resolveAuth(providerId);
         Pageable pageable = PaginationUtil.of(page, size);
 
         if (auth.getUser().getRole() == UserRoleEnum.ROLE_ADMIN) {
             Page<Voucher> pageData = (accommodationId != null)
-                    ? voucherRepository.findByAccommodation_AccommodationIdAndIsDeletedFalse(accommodationId, pageable)
-                    : voucherRepository.findByIsDeletedFalse(pageable);
+                    ? voucherRepository.findByAccommodation_AccommodationIdAndIsDeleted(accommodationId, isDeleted, pageable)
+                    : voucherRepository.findByIsDeleted(isDeleted, pageable);
             return PagedResponse.from(pageData.map(this::toDto));
         }
 
@@ -197,8 +218,8 @@ public class VoucherService {
             throw new BadRequestException("Vui lòng truyền accommodationId để xem danh sách voucher của cơ sở.");
         }
         AccommodationAccessValidator.requireActiveManager(auth, accommodationId);
-        Page<Voucher> pageData = voucherRepository.findByAccommodation_AccommodationIdAndIsDeletedFalse(
-                accommodationId, pageable);
+        Page<Voucher> pageData = voucherRepository.findByAccommodation_AccommodationIdAndIsDeleted(
+                accommodationId, isDeleted, pageable);
         return PagedResponse.from(pageData.map(this::toDto));
     }
 

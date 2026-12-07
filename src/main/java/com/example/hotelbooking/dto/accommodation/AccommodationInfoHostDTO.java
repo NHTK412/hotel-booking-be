@@ -25,4 +25,6 @@ public class AccommodationInfoHostDTO {
     private Double lat;
     private Double lng;
     private Boolean isDeleted;
+    private com.example.hotelbooking.enums.ApprovalStatusEnum approvalStatus;
+    private String approvalReason;
 }
