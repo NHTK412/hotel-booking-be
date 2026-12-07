@@ -110,13 +110,13 @@ public class DemoDataSeeder implements ApplicationRunner {
                 "0912777888",
                 UserRoleEnum.ROLE_CUSTOMER);
 
-        // 2. Tạo 3 địa điểm GPS
-        Location locDaNang = saveLocation("Thành phố Đà Nẵng", "Quận Sơn Trà",
-                "da nang son tra thanh pho da nang quan son tra", 16.0398, 108.2512, "w6um9v8");
-        Location locDaLat = saveLocation("Tỉnh Lâm Đồng", "Thành phố Đà Lạt",
-                "lam dong da lat tinh lam dong thanh pho da lat", 11.9365, 108.4583, "w3u6h3r");
-        Location locHcm = saveLocation("Thành phố Hồ Chí Minh", "Quận 1",
-                "ho chi minh hcm sai gon quan 1 thanh pho ho chi minh", 10.7769, 106.7034, "w3gv51k");
+        // 2. Lấy hoặc tạo 3 địa điểm GPS chuẩn sau sáp nhập (ưu tiên tái sử dụng dữ liệu Flyway V12)
+        Location locDaNang = getOrCreateLocation("Thành phố Đà Nẵng", "Phường Sơn Trà",
+                "Phường Sơn Trà, Thành phố Đà Nẵng | phuong son tra thanh pho da nang", 16.117165, 108.276061, "w6ugxyh1r16f");
+        Location locDaLat = getOrCreateLocation("Tỉnh Lâm Đồng", "Phường Xuân Hương - Đà Lạt",
+                "Phường Xuân Hương - Đà Lạt, Tỉnh Lâm Đồng | phuong xuan huong - da lat tinh lam dong", 11.905330, 108.444875, "w6j5exr1sdre");
+        Location locHcm = getOrCreateLocation("Thành phố Hồ Chí Minh", "Phường Sài Gòn",
+                "Phường Sài Gòn, Thành phố Hồ Chí Minh | phuong sai gon thanh pho ho chi minh", 10.779980, 106.705118, "w3gvk4kmcmyv");
 
         // 3. Tạo 3 Khách sạn / Khu nghỉ dưỡng
         String imgDaNang = "https://images.unsplash.com/photo-1549294413-26f195200c16?fm=jpg&q=80&w=1200&auto=format&fit=crop";
@@ -126,19 +126,19 @@ public class DemoDataSeeder implements ApplicationRunner {
         Accommodation accDaNang = saveAccommodation(
                 "Furama Oceanfront Resort Đà Nẵng",
                 "Khu nghỉ dưỡng 5 sao ven biển Mỹ Khê với hồ bơi vô cực hướng biển, spa cao cấp và hệ thống biệt thự riêng tư chuẩn quốc tế.",
-                "105 Võ Nguyên Giáp, Khuê Mỹ", "Quận Sơn Trà", "Thành phố Đà Nẵng",
+                "105 Võ Nguyên Giáp", "Phường Sơn Trà", "Thành phố Đà Nẵng",
                 16.0398, 108.2512, imgDaNang, AccommodationTypeEnum.RESORT, "w6um9v8", locDaNang);
 
         Accommodation accDaLat = saveAccommodation(
                 "Dalat Pine Hills Boutique Hotel",
                 "Khách sạn boutique giữa đồi thông thơ mộng Đà Lạt, ban công săn mây buổi sáng, cách Hồ Xuân Hương chỉ 5 phút di chuyển.",
-                "28 Trần Hưng Đạo, Phường 10", "Thành phố Đà Lạt", "Tỉnh Lâm Đồng",
+                "28 Trần Hưng Đạo", "Phường Xuân Hương - Đà Lạt", "Tỉnh Lâm Đồng",
                 11.9365, 108.4583, imgDaLat, AccommodationTypeEnum.HOTEL, "w3u6h3r", locDaLat);
 
         Accommodation accHcm = saveAccommodation(
                 "Saigon Skyview Luxury Hotel",
-                "Khách sạn hạng sang ngay trung tâm Quận 1 với tầm nhìn toàn cảnh sông Sài Gòn, phòng gym 24/7 và nhà hàng rooftop.",
-                "88 Đồng Khởi, Bến Nghé", "Quận 1", "Thành phố Hồ Chí Minh",
+                "Khách sạn hạng sang ngay trung tâm Sài Gòn với tầm nhìn toàn cảnh sông Sài Gòn, phòng gym 24/7 và nhà hàng rooftop.",
+                "88 Đồng Khởi", "Phường Sài Gòn", "Thành phố Hồ Chí Minh",
                 10.7769, 106.7034, imgHcm, AccommodationTypeEnum.HOTEL, "w3gv51k", locHcm);
 
         // 4. Gán Host (Manager) & Staff (Receptionist) — Đơn vị 1 (Đà Nẵng) có đủ cả Host & Staff
@@ -316,16 +316,19 @@ public class DemoDataSeeder implements ApplicationRunner {
         });
     }
 
-    private Location saveLocation(String province, String district, String searchVector,
+    private Location getOrCreateLocation(String province, String district, String searchVector,
             double lat, double lng, String geoHash) {
-        Location loc = new Location();
-        loc.setProvinceName(province);
-        loc.setDistrictName(district);
-        loc.setSearchVector(searchVector);
-        loc.setLatitude(lat);
-        loc.setLongitude(lng);
-        loc.setGeoHash(geoHash);
-        return locationRepository.save(loc);
+        return locationRepository.findFirstByProvinceNameIgnoreCaseAndDistrictNameIgnoreCase(province, district)
+                .orElseGet(() -> {
+                    Location loc = new Location();
+                    loc.setProvinceName(province);
+                    loc.setDistrictName(district);
+                    loc.setSearchVector(searchVector);
+                    loc.setLatitude(lat);
+                    loc.setLongitude(lng);
+                    loc.setGeoHash(geoHash);
+                    return locationRepository.save(loc);
+                });
     }
 
     private Accommodation saveAccommodation(String name, String desc, String address, String district, String city,
