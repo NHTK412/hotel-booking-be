@@ -57,16 +57,17 @@ public class VoucherController {
         return ResponseEntity.ok(new ApiResponse<>(true, "Kiểm tra mã voucher thành công", res));
     }
 
-    @Operation(summary = "Danh sách voucher quản trị (Admin & Manager)", description = "Admin xem toàn bộ hoặc lọc theo accommodationId; Manager xem voucher thuộc cơ sở mình quản lý")
+    @Operation(summary = "Danh sách voucher quản trị (Admin & Manager)", description = "Admin xem toàn bộ hoặc lọc theo accommodationId/isDeleted; Manager xem voucher thuộc cơ sở mình quản lý")
     @PreAuthorize("hasAnyRole('ADMIN', 'HOST')")
     @GetMapping("/manage")
     public ResponseEntity<ApiResponse<PagedResponse<VoucherResponseDTO>>> listManagedVouchers(
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @RequestParam(required = false) Long accommodationId,
+            @RequestParam(defaultValue = "false") boolean isDeleted,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
         PagedResponse<VoucherResponseDTO> data = voucherService.listManagedVouchers(
-                userDetails.getProviderId(), accommodationId, page, size);
+                userDetails.getProviderId(), accommodationId, isDeleted, page, size);
         return ResponseEntity.ok(new ApiResponse<>(true, "Lấy danh sách voucher quản trị thành công", data));
     }
 
@@ -111,5 +112,15 @@ public class VoucherController {
             @PathVariable Long id) {
         voucherService.deleteVoucher(userDetails.getProviderId(), id);
         return ResponseEntity.ok(new ApiResponse<>(true, "Xóa voucher thành công", null));
+    }
+
+    @Operation(summary = "Khôi phục voucher đã xóa mềm (Admin & Manager)")
+    @PreAuthorize("hasAnyRole('ADMIN', 'HOST')")
+    @PatchMapping("/{id}/restore")
+    public ResponseEntity<ApiResponse<VoucherResponseDTO>> restoreVoucher(
+            @AuthenticationPrincipal CustomUserDetails userDetails,
+            @PathVariable Long id) {
+        VoucherResponseDTO restored = voucherService.restoreVoucher(userDetails.getProviderId(), id);
+        return ResponseEntity.ok(new ApiResponse<>(true, "Khôi phục voucher thành công", restored));
     }
 }

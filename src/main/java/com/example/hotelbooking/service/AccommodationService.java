@@ -123,6 +123,8 @@ public class AccommodationService {
                                         .lat(accommodation.getLatitude())
                                         .lng(accommodation.getLongitude())
                                         .isDeleted(accommodation.getIsDeleted())
+                                        .approvalStatus(accommodation.getApprovalStatus())
+                                        .approvalReason(accommodation.getApprovalReason())
                                         .build();
                 }).toList();
         }
@@ -553,6 +555,8 @@ public class AccommodationService {
                                 .lat(accommodation.getLatitude())
                                 .lng(accommodation.getLongitude())
                                 .isDeleted(accommodation.getIsDeleted())
+                                .approvalStatus(accommodation.getApprovalStatus())
+                                .approvalReason(accommodation.getApprovalReason())
                                 .build();
         }
 
@@ -568,6 +572,8 @@ public class AccommodationService {
                                 .lat(accommodation.getLatitude())
                                 .lng(accommodation.getLongitude())
                                 .isDeleted(accommodation.getIsDeleted())
+                                .approvalStatus(accommodation.getApprovalStatus())
+                                .approvalReason(accommodation.getApprovalReason())
                                 .build();
         }
 
