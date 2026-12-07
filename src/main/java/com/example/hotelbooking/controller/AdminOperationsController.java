@@ -11,9 +11,12 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.hotelbooking.dto.common.PagedResponse;
 import com.example.hotelbooking.enums.AccommodationStaffRoleEnum;
+import com.example.hotelbooking.enums.AccommodationTypeEnum;
 import com.example.hotelbooking.enums.ApprovalStatusEnum;
 import com.example.hotelbooking.security.CustomUserDetails;
 import com.example.hotelbooking.service.AdminOperationsService;
@@ -67,11 +70,34 @@ public class AdminOperationsController {
         return ResponseEntity.ok(new ApiResponse<>(true, "Cập nhật kiểm duyệt đánh giá thành công", data));
     }
 
-    @Operation(summary = "Thống kê tổng quan toàn sàn (ANALYTICS.VIEW_PLATFORM)")
+    @Operation(summary = "Thống kê tổng quan toàn sàn (ANALYTICS.VIEW_PLATFORM) kèm chuỗi 12 tháng và 7 trạng thái")
     @GetMapping("/analytics/platform")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> getPlatformAnalytics() {
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getPlatformAnalytics(
+            @RequestParam(required = false) Integer year) {
         return ResponseEntity.ok(new ApiResponse<>(true, "Lấy thống kê toàn sàn thành công",
-                adminOperationsService.getPlatformAnalytics()));
+                adminOperationsService.getPlatformAnalytics(year)));
+    }
+
+    @Operation(summary = "Danh sách cơ sở lưu trú trên bản đồ Admin theo khung nhìn & bộ lọc BE (có phân trang)")
+    @GetMapping("/accommodations/map")
+    public ResponseEntity<ApiResponse<PagedResponse<Map<String, Object>>>> getAccommodationsForMap(
+            @RequestParam(required = false) Double minLat,
+            @RequestParam(required = false) Double maxLat,
+            @RequestParam(required = false) Double minLng,
+            @RequestParam(required = false) Double maxLng,
+            @RequestParam(required = false) String city,
+            @RequestParam(required = false) AccommodationTypeEnum type,
+            @RequestParam(required = false) ApprovalStatusEnum approvalStatus,
+            @RequestParam(defaultValue = "true") boolean includeDeleted,
+            @RequestParam(defaultValue = "false") boolean deletedOnly,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size) {
+        PagedResponse<Map<String, Object>> result = adminOperationsService.getAccommodationsForMap(
+                minLat, maxLat, minLng, maxLng,
+                city, type, approvalStatus,
+                includeDeleted, deletedOnly,
+                page, size);
+        return ResponseEntity.ok(new ApiResponse<>(true, "Lấy danh sách cơ sở lưu trú trên bản đồ thành công", result));
     }
 
     @Data

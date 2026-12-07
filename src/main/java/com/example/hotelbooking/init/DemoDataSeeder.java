@@ -17,12 +17,14 @@ import com.example.hotelbooking.enums.AccommodationTypeEnum;
 import com.example.hotelbooking.enums.AmenityEnum;
 import com.example.hotelbooking.enums.ApprovalStatusEnum;
 import com.example.hotelbooking.enums.AuthProviderTypeEnum;
+import com.example.hotelbooking.enums.BookingStatusEnum;
 import com.example.hotelbooking.enums.StatusEnum;
 import com.example.hotelbooking.enums.UserRoleEnum;
 import com.example.hotelbooking.enums.VoucherDiscountTypeEnum;
 import com.example.hotelbooking.enums.VoucherScopeEnum;
 import com.example.hotelbooking.model.Accommodation;
 import com.example.hotelbooking.model.AccommodationStaff;
+import com.example.hotelbooking.model.Booking;
 import com.example.hotelbooking.model.Location;
 import com.example.hotelbooking.model.Room;
 import com.example.hotelbooking.model.RoomType;
@@ -31,6 +33,7 @@ import com.example.hotelbooking.model.UserAuthProvider;
 import com.example.hotelbooking.model.Voucher;
 import com.example.hotelbooking.repository.AccommodationRepository;
 import com.example.hotelbooking.repository.AccommodationStaffRepository;
+import com.example.hotelbooking.repository.BookingRepository;
 import com.example.hotelbooking.repository.LocationRepository;
 import com.example.hotelbooking.repository.RoomRepository;
 import com.example.hotelbooking.repository.RoomTypeRepository;
@@ -60,6 +63,7 @@ public class DemoDataSeeder implements ApplicationRunner {
     private final RoomTypeRepository roomTypeRepository;
     private final RoomRepository roomRepository;
     private final VoucherRepository voucherRepository;
+    private final BookingRepository bookingRepository;
     private final PasswordEncoder passwordEncoder;
 
     @Value("${app.mock-data.password:Demo@123456}")
@@ -68,11 +72,20 @@ public class DemoDataSeeder implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        if (accommodationRepository.count() > 0) {
-            log.info("[DemoDataSeeder] Bảng accommodations đã có dữ liệu — bỏ qua nạp mock data để tránh trùng lặp.");
-            return;
+        if (accommodationRepository.count() == 0) {
+            seedAccommodationsAndCatalog();
+        } else {
+            log.info("[DemoDataSeeder] Bảng accommodations đã có dữ liệu — bỏ qua nạp khách sạn/phòng.");
         }
 
+        if (bookingRepository.count() == 0) {
+            seedDemoBookings();
+        } else {
+            log.info("[DemoDataSeeder] Bảng bookings đã có dữ liệu — bỏ qua nạp đơn đặt phòng mẫu.");
+        }
+    }
+
+    private void seedAccommodationsAndCatalog() {
         log.info("[DemoDataSeeder] MOCK_DATA=true và DB đang trống — bắt đầu nạp dữ liệu demo...");
 
         // 1. Tạo hoặc lấy tài khoản Host / Staff / Customer
@@ -222,6 +235,63 @@ public class DemoDataSeeder implements ApplicationRunner {
         }
 
         log.info("[DemoDataSeeder] Hoàn tất nạp mock data: 3 khách sạn, 4 tài khoản, 6 hạng phòng, 18 phòng, 2 voucher.");
+    }
+
+    private void seedDemoBookings() {
+        List<Room> rooms = roomRepository.findAll();
+        if (rooms.isEmpty()) {
+            return;
+        }
+        User customer = getOrCreateUser(
+                "customer.demo@hotelbooking.local",
+                "Phạm Anh Thư (Khách Hàng Demo)",
+                "0912777888",
+                UserRoleEnum.ROLE_CUSTOMER);
+
+        int year = LocalDateTime.now().getYear();
+        Object[][] specs = {
+                { 1, 10, 2, 4410000.0, BookingStatusEnum.CHECKED_OUT, "Nguyễn Văn An", "0901111222" },
+                { 2, 14, 3, 7350000.0, BookingStatusEnum.CHECKED_OUT, "Trần Thị Bình", "0902222333" },
+                { 3, 20, 2, 9860000.0, BookingStatusEnum.CHECKED_OUT, "Lê Quốc Cường", "0903333444" },
+                { 4, 8,  2, 2250000.0, BookingStatusEnum.CANCELED,    "Phạm Minh Đức", "0904444555" },
+                { 5, 18, 2, 3990000.0, BookingStatusEnum.CHECKED_OUT, "Hoàng Mai Linh", "0905555666" },
+                { 6, 12, 3, 5550000.0, BookingStatusEnum.CHECKED_OUT, "Vũ Gia Huy", "0906666777" },
+                { 7, 22, 2, 7392000.0, BookingStatusEnum.CHECKED_OUT, "Đặng Khánh Vy", "0907777888" },
+                { 9, 15, 2, 4930000.0, BookingStatusEnum.CONFIRMED,   "Bùi Thanh Tùng", "0908888999" },
+                { 11, 5, 2, 3700000.0, BookingStatusEnum.CHECKED_IN,  "Phạm Anh Thư", "0912777888" },
+                { 12, 6, 2, 2205000.0, BookingStatusEnum.WAITING_FOR_PAYMENT, "Ngô Hải Đăng", "0919999000" }
+        };
+
+        for (int i = 0; i < specs.length; i++) {
+            Object[] s = specs[i];
+            int month = (int) s[0];
+            int day = (int) s[1];
+            int nights = (int) s[2];
+            double finalPrice = (double) s[3];
+            BookingStatusEnum status = (BookingStatusEnum) s[4];
+
+            Room room = rooms.get(i % rooms.size());
+            LocalDateTime checkIn = LocalDateTime.of(year, month, day, 14, 0);
+            LocalDateTime checkOut = checkIn.plusDays(nights).withHour(12).withMinute(0);
+
+            Booking booking = new Booking();
+            booking.setUser(customer);
+            booking.setRoom(room);
+            booking.setCheckInAt(checkIn);
+            booking.setCheckOutAt(checkOut);
+            booking.setOriginalPrice(finalPrice);
+            booking.setDiscountedPrice(finalPrice);
+            booking.setFinalPrice(finalPrice);
+            booking.setStatus(status);
+            booking.setCustomerName((String) s[5]);
+            booking.setCustomerPhone((String) s[6]);
+            booking.setCustomerEmail(customer.getEmail());
+            if (status == BookingStatusEnum.WAITING_FOR_PAYMENT) {
+                booking.setExpiredAt(LocalDateTime.now().plusMinutes(15));
+            }
+            bookingRepository.save(booking);
+        }
+        log.info("[DemoDataSeeder] Hoàn tất nạp {} đơn đặt phòng mẫu cho năm {}.", specs.length, year);
     }
 
     private User getOrCreateUser(String email, String name, String phone, UserRoleEnum role) {
