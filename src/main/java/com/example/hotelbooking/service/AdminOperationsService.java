@@ -12,7 +12,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.example.hotelbooking.config.RedisConfig;
+import com.example.hotelbooking.dto.common.PagedResponse;
 import com.example.hotelbooking.enums.AccommodationStaffRoleEnum;
+import com.example.hotelbooking.enums.AccommodationTypeEnum;
 import com.example.hotelbooking.enums.ApprovalStatusEnum;
 import com.example.hotelbooking.enums.BookingStatusEnum;
 import com.example.hotelbooking.enums.StatusEnum;
@@ -175,16 +177,25 @@ public class AdminOperationsService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> getPlatformAnalytics() {
+        return getPlatformAnalytics(null);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getPlatformAnalytics(Integer year) {
+        int targetYear = (year != null && year >= 2020 && year <= 2100)
+                ? year
+                : LocalDateTime.now(BookingPolicyConstants.SYSTEM_ZONE_ID).getYear();
+
         long totalUsers = userRepository.count();
         List<Accommodation> allAccommodations = accommodationRepository.findAll();
-        long activeAccommodations = allAccommodations.stream()
-                .filter(a -> !Boolean.TRUE.equals(a.getIsDeleted())).count();
-        long approvedAccommodations = allAccommodations.stream()
-                .filter(a -> !Boolean.TRUE.equals(a.getIsDeleted())
-                        && a.getApprovalStatus() == ApprovalStatusEnum.APPROVED).count();
-        long pendingAccommodations = allAccommodations.stream()
-                .filter(a -> !Boolean.TRUE.equals(a.getIsDeleted())
-                        && a.getApprovalStatus() == ApprovalStatusEnum.PENDING).count();
+        List<Accommodation> activeAccList = allAccommodations.stream()
+                .filter(a -> !Boolean.TRUE.equals(a.getIsDeleted()))
+                .toList();
+        long activeAccommodations = activeAccList.size();
+        long approvedAccommodations = activeAccList.stream()
+                .filter(a -> a.getApprovalStatus() == ApprovalStatusEnum.APPROVED).count();
+        long pendingAccommodations = activeAccList.stream()
+                .filter(a -> a.getApprovalStatus() == ApprovalStatusEnum.PENDING).count();
 
         List<Booking> allBookings = bookingRepository.findAll();
         long totalBookings = allBookings.size();
@@ -192,11 +203,45 @@ public class AdminOperationsService {
         long checkedOutBookings = allBookings.stream().filter(b -> b.getStatus() == BookingStatusEnum.CHECKED_OUT).count();
         long canceledBookings = allBookings.stream().filter(b -> b.getStatus() == BookingStatusEnum.CANCELED).count();
         BigDecimal totalRevenue = allBookings.stream()
-                .filter(b -> b.getStatus() == BookingStatusEnum.CONFIRMED
-                        || b.getStatus() == BookingStatusEnum.CHECKED_IN
-                        || b.getStatus() == BookingStatusEnum.CHECKED_OUT)
+                .filter(this::isRevenueCounted)
                 .map(b -> b.getFinalPrice() != null ? BigDecimal.valueOf(b.getFinalPrice()) : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        // 1. Chuỗi doanh thu & số đơn theo 12 tháng của năm được chọn
+        BigDecimal[] monthRevenues = new BigDecimal[12];
+        long[] monthBookings = new long[12];
+        for (int i = 0; i < 12; i++) {
+            monthRevenues[i] = BigDecimal.ZERO;
+        }
+        for (Booking b : allBookings) {
+            LocalDateTime refTime = b.getCheckInAt() != null ? b.getCheckInAt() : b.getCreateAt();
+            if (refTime != null && refTime.getYear() == targetYear) {
+                int idx = refTime.getMonthValue() - 1;
+                monthBookings[idx]++;
+                if (isRevenueCounted(b) && b.getFinalPrice() != null) {
+                    monthRevenues[idx] = monthRevenues[idx].add(BigDecimal.valueOf(b.getFinalPrice()));
+                }
+            }
+        }
+        List<Map<String, Object>> monthlyRevenue = new java.util.ArrayList<>(12);
+        for (int i = 0; i < 12; i++) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("month", i + 1);
+            m.put("label", "Tháng " + (i + 1));
+            m.put("revenue", monthRevenues[i]);
+            m.put("bookingCount", monthBookings[i]);
+            monthlyRevenue.add(m);
+        }
+
+        // 2. Phân bổ theo 7 trạng thái Booking
+        List<Map<String, Object>> bookingsByStatus = new java.util.ArrayList<>();
+        for (BookingStatusEnum st : BookingStatusEnum.values()) {
+            long cnt = allBookings.stream().filter(b -> b.getStatus() == st).count();
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("status", st.name());
+            item.put("count", cnt);
+            bookingsByStatus.add(item);
+        }
 
         Map<String, Object> analytics = new LinkedHashMap<>();
         analytics.put("totalUsers", totalUsers);
@@ -208,7 +253,58 @@ public class AdminOperationsService {
         analytics.put("checkedOutBookings", checkedOutBookings);
         analytics.put("canceledBookings", canceledBookings);
         analytics.put("totalPlatformRevenue", totalRevenue);
+        analytics.put("selectedYear", targetYear);
+        analytics.put("monthlyRevenue", monthlyRevenue);
+        analytics.put("bookingsByStatus", bookingsByStatus);
         return analytics;
+    }
+
+    @Transactional(readOnly = true)
+    public PagedResponse<Map<String, Object>> getAccommodationsForMap(
+            Double minLat,
+            Double maxLat,
+            Double minLng,
+            Double maxLng,
+            String city,
+            AccommodationTypeEnum type,
+            ApprovalStatusEnum approvalStatus,
+            boolean includeDeleted,
+            boolean deletedOnly,
+            int page,
+            int size) {
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 200);
+        String normalizedCity = (city != null && !city.isBlank()) ? city.trim() : null;
+
+        var resultPage = accommodationRepository.findForAdminMap(
+                minLat, maxLat, minLng, maxLng,
+                normalizedCity, type, approvalStatus,
+                includeDeleted, deletedOnly,
+                org.springframework.data.domain.PageRequest.of(safePage, safeSize));
+
+        List<Map<String, Object>> items = resultPage.getContent().stream().map(a -> {
+            Map<String, Object> loc = new LinkedHashMap<>();
+            loc.put("accommodationId", a.getAccommodationId());
+            loc.put("accommodationName", a.getAccommodationName());
+            loc.put("city", a.getCity());
+            loc.put("district", a.getDistrict());
+            loc.put("address", a.getAddress());
+            loc.put("type", a.getType() != null ? a.getType().name() : "HOTEL");
+            loc.put("approvalStatus", a.getApprovalStatus() != null ? a.getApprovalStatus().name() : "APPROVED");
+            loc.put("isDeleted", Boolean.TRUE.equals(a.getIsDeleted()));
+            loc.put("latitude", a.getLatitude());
+            loc.put("longitude", a.getLongitude());
+            loc.put("image", a.getImage());
+            return loc;
+        }).toList();
+
+        return PagedResponse.of(items, resultPage.getNumber(), resultPage.getSize(), resultPage.getTotalElements());
+    }
+
+    private boolean isRevenueCounted(Booking b) {
+        return b.getStatus() == BookingStatusEnum.CONFIRMED
+                || b.getStatus() == BookingStatusEnum.CHECKED_IN
+                || b.getStatus() == BookingStatusEnum.CHECKED_OUT;
     }
 
     private User resolveUser(String providerId) {

@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import com.example.hotelbooking.enums.AccommodationTypeEnum;
+import com.example.hotelbooking.enums.ApprovalStatusEnum;
 import com.example.hotelbooking.model.Accommodation;
 
 @Repository
@@ -115,4 +116,31 @@ public interface AccommodationRepository extends JpaRepository<Accommodation, Lo
                                 """)
         Page<Accommodation> findByLocationIdAndTypeSortedByStar(@Param("locationId") Long locationId,
                         @Param("type") AccommodationTypeEnum type, Pageable pageable);
+
+        @Query("""
+                        SELECT a
+                        FROM Accommodation a
+                        WHERE a.latitude IS NOT NULL AND a.longitude IS NOT NULL
+                        AND (:deletedOnly = true AND a.isDeleted = true
+                             OR :deletedOnly = false AND (:includeDeleted = true OR a.isDeleted = false))
+                        AND (:minLat IS NULL OR a.latitude >= :minLat)
+                        AND (:maxLat IS NULL OR a.latitude <= :maxLat)
+                        AND (:minLng IS NULL OR a.longitude >= :minLng)
+                        AND (:maxLng IS NULL OR a.longitude <= :maxLng)
+                        AND (:city IS NULL OR LOWER(a.city) LIKE LOWER(CONCAT('%', :city, '%')))
+                        AND (:type IS NULL OR a.type = :type)
+                        AND (:approvalStatus IS NULL OR a.approvalStatus = :approvalStatus)
+                        ORDER BY a.accommodationId DESC
+                        """)
+        Page<Accommodation> findForAdminMap(
+                        @Param("minLat") Double minLat,
+                        @Param("maxLat") Double maxLat,
+                        @Param("minLng") Double minLng,
+                        @Param("maxLng") Double maxLng,
+                        @Param("city") String city,
+                        @Param("type") AccommodationTypeEnum type,
+                        @Param("approvalStatus") ApprovalStatusEnum approvalStatus,
+                        @Param("includeDeleted") boolean includeDeleted,
+                        @Param("deletedOnly") boolean deletedOnly,
+                        Pageable pageable);
 }
