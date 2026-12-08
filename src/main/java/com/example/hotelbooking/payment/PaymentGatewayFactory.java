@@ -23,7 +23,7 @@ public class PaymentGatewayFactory {
     }
 
     public PaymentGatewayAdapter getAdapter(ProviderEnum provider) {
-        ProviderEnum resolved = provider != null ? provider : ProviderEnum.ZALOPAY;
+        ProviderEnum resolved = provider != null ? provider : ProviderEnum.VNPAY;
         PaymentGatewayAdapter adapter = adapters.get(resolved);
         if (adapter == null) {
             throw new BadRequestException("UNSUPPORTED_PAYMENT_PROVIDER",

@@ -59,6 +59,6 @@ public class Payment extends BaseEntity {
     @Column(name = "idempotency_key", length = 128)
     private String idempotencyKey;
 
-    @Column(name = "order_url", length = 1000)
+    @Column(name = "order_url", length = 2048)
     private String orderUrl;
 }
