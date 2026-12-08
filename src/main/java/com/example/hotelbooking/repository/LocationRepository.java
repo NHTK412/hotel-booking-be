@@ -45,5 +45,8 @@ public interface LocationRepository extends JpaRepository<Location, Long> {
 
     @Query("SELECT l FROM Location l ORDER BY l.provinceName ASC, l.districtName ASC")
     List<Location> findAllOrdered();
+
+    java.util.Optional<Location> findFirstByProvinceNameIgnoreCaseAndDistrictNameIgnoreCase(
+            String provinceName, String districtName);
 }
 
