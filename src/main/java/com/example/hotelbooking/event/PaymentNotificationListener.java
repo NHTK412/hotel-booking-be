@@ -10,6 +10,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 import com.example.hotelbooking.service.MailService;
 import com.example.hotelbooking.service.NotificationService;
+import com.example.hotelbooking.util.EmailTemplateBuilder;
 
 import lombok.RequiredArgsConstructor;
 
@@ -26,24 +27,21 @@ public class PaymentNotificationListener {
         if (event.customerEmail() == null || event.customerEmail().isBlank()) {
             return;
         }
-        String emailBody = "Xin cảm ơn bạn đã đặt phòng tại khách sạn của chúng tôi.\n"
-                + "Đơn hàng của bạn đã được tạo thành công và đã thanh toán qua ZaloPay.\n\n"
-                + "Chi tiết đơn hàng:\n"
-                + "Mã giao dịch: " + event.appTransId() + "\n"
-                + "Số tiền: " + event.amount() + " VNĐ\n"
-                + "Mô tả: Thanh toán hóa đơn\n\n"
-                + "Khách sạn: " + event.hotelName() + "\n"
-                + "Địa chỉ: " + event.hotelAddress() + "\n"
-                + "Loại phòng: " + event.roomTypeName() + "\n"
-                + "Phòng: " + event.roomNumber() + "\n"
-                + "Bạn có thể xem chi tiết đơn hàng trên app.\n"
-                + "Trân trọng,\n"
-                + "Khách sạn của chúng tôi.";
+        String formattedAmount = event.amount() != null
+                ? String.format("%,.0f", event.amount().doubleValue()).replace(',', '.')
+                : "0";
+        String emailHtml = EmailTemplateBuilder.buildBookingPaymentSuccessHtml(
+                event.appTransId(),
+                formattedAmount,
+                event.hotelName(),
+                event.hotelAddress(),
+                event.roomTypeName(),
+                event.roomNumber());
         int attempt = 0;
         while (attempt < NotificationService.NOTIFICATION_RETRY_LIMIT) {
             attempt++;
             try {
-                mailService.sendEmail(event.customerEmail(), "Thông báo đơn hàng ZaloPay", emailBody);
+                mailService.sendEmail(event.customerEmail(), "Xác nhận đặt phòng thành công — VnTravel", emailHtml);
                 return;
             } catch (Exception ex) {
                 log.warn("[PaymentSucceededEvent] Gửi email thất bại lần {}/{} cho booking {} (traceId={}): {}",

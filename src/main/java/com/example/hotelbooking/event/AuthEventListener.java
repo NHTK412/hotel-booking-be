@@ -10,6 +10,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 import com.example.hotelbooking.service.MailService;
 import com.example.hotelbooking.service.NotificationService;
+import com.example.hotelbooking.util.EmailTemplateBuilder;
 
 import lombok.RequiredArgsConstructor;
 
@@ -26,11 +27,14 @@ public class AuthEventListener {
         if (event.email() == null || event.email().isBlank()) {
             return;
         }
-        sendWithRetry(
-                event.email(),
-                "Mã xác thực OTP — Hotel Booking",
-                "Mã OTP của bạn là: " + event.otpCode() + "\nMã có hiệu lực trong 5 phút.",
-                "OtpRequestedEvent");
+        boolean isRegister = "REGISTER".equalsIgnoreCase(event.purpose());
+        String subject = isRegister
+                ? "Mã xác thực đăng ký tài khoản — VnTravel"
+                : "Mã xác thực khôi phục mật khẩu — VnTravel";
+        String html = isRegister
+                ? EmailTemplateBuilder.buildRegisterOtpHtml(event.otpCode(), 5)
+                : EmailTemplateBuilder.buildResetPasswordOtpHtml(event.otpCode(), 5);
+        sendWithRetry(event.email(), subject, html, "OtpRequestedEvent");
     }
 
     @Async
@@ -41,8 +45,8 @@ public class AuthEventListener {
         }
         sendWithRetry(
                 event.email(),
-                "Thông báo đổi mật khẩu thành công — Hotel Booking",
-                "Mật khẩu tài khoản của bạn đã được đặt lại thành công. Nếu không phải bạn thực hiện, vui lòng liên hệ hỗ trợ ngay.",
+                "Thông báo đổi mật khẩu thành công — VnTravel",
+                EmailTemplateBuilder.buildPasswordResetSuccessHtml(),
                 "PasswordResetCompletedEvent");
     }
 

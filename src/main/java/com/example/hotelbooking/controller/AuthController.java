@@ -86,13 +86,13 @@ public class AuthController {
                 ApiResponse.created("Đăng ký tài khoản thành công", sanitizeForWebIfRequested(request, authResponse)));
     }
 
-    @Operation(summary = "Gửi mã OTP 6 chữ số qua Email", description = "Tạo mã OTP 6 số ngẫu nhiên (TTL 5 phút, cooldown gửi lại 60 giây, Redis rate limit)")
+    @Operation(summary = "Gửi mã OTP 6 chữ số qua Email", description = "Hỗ trợ purpose=RESET_PASSWORD (mặc định) hoặc purpose=REGISTER; TTL 5 phút, cooldown gửi lại 60 giây, Redis rate limit")
     @PostMapping("/send-otp")
     public ResponseEntity<ApiResponse<Boolean>> sendOtp(
             @Valid @RequestBody SendOtpRequestDTO requestDTO,
             HttpServletRequest request) {
         authRateLimiter.checkIpRateLimit("send-otp", extractClientIp(request));
-        Boolean sent = authService.sendOtp(requestDTO.getEmail());
+        Boolean sent = authService.sendOtp(requestDTO.getEmail(), requestDTO.getPurpose());
         return ResponseEntity.ok(new ApiResponse<>(true, "Mã OTP 6 chữ số đã được gửi thành công", sent));
     }
 

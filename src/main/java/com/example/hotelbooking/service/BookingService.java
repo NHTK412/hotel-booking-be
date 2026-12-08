@@ -417,16 +417,7 @@ public class BookingService {
                                 pageable);
 
                 return bookingsPage.stream()
-                                .map(booking -> BookingSummaryDTO.builder()
-                                                .bookingId(booking.getBookingId())
-                                                .customerName(booking.getCustomerName())
-                                                .customerEmail(booking.getCustomerEmail())
-                                                .customerPhone(booking.getCustomerPhone())
-                                                .status(booking.getStatus().name())
-                                                .finalPrice(booking.getFinalPrice())
-                                                .checkInAt(booking.getCheckInAt())
-                                                .checkOutAt(booking.getCheckOutAt())
-                                                .build())
+                                .map(this::mapToBookingSummaryDTO)
                                 .toList();
         }
 
