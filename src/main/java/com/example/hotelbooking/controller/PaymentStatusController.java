@@ -76,6 +76,9 @@ public class PaymentStatusController {
         data.put("expiredAt", booking.getExpiredAt());
         data.put("paymentId", latestPayment != null ? latestPayment.getPaymentId() : null);
         data.put("paymentStatus", latestPayment != null ? latestPayment.getStatus() : null);
+        data.put("provider", latestPayment != null && latestPayment.getProvider() != null
+                ? latestPayment.getProvider().name()
+                : null);
         data.put("appTransId", latestPayment != null ? latestPayment.getProviderTransId() : null);
         data.put("checkInQrToken", booking.getStatus() == BookingStatusEnum.CONFIRMED
                 ? checkInQrService.generateTokenForBooking(booking)

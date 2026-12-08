@@ -15,5 +15,5 @@ public class CreateOrderRequest {
 
     private String idempotencyKey;
 
-    private ProviderEnum provider = ProviderEnum.ZALOPAY;
+    private ProviderEnum provider = ProviderEnum.VNPAY;
 }

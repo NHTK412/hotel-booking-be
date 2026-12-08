@@ -95,6 +95,10 @@ public class SecurityConfig {
                                                 "/zalopay/callback",
                                                 "/payments/zalopay/callback")
                                 .permitAll()
+                                .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                                "/payments/vnpay/ipn",
+                                                "/payments/vnpay/return")
+                                .permitAll()
                                 .requestMatchers(
                                                 "/accommodations/my",
                                                 "/accommodations/favorite",
