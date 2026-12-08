@@ -465,6 +465,7 @@ public class RoomTypeService {
                 : null;
         return RoomTypeDetailDTO.builder()
                 .roomtypeId(roomType.getRoomtypeId())
+                .accommodationId(acc != null ? acc.getAccommodationId() : null)
                 .name(roomType.getName())
                 .star(roomType.getStar())
                 .image(resolveMediaUrl(roomType.getImage()))

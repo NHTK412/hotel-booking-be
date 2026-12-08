@@ -2,9 +2,16 @@ package com.example.hotelbooking.service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.security.SecureRandom;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -12,13 +19,20 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.example.hotelbooking.dto.common.PagedResponse;
+import com.example.hotelbooking.dto.voucher.GiftVoucherRequestDTO;
+import com.example.hotelbooking.dto.voucher.GiftVoucherResponseDTO;
+import com.example.hotelbooking.dto.voucher.UserVoucherWalletItemDTO;
 import com.example.hotelbooking.dto.voucher.VoucherRequestDTO;
 import com.example.hotelbooking.dto.voucher.VoucherResponseDTO;
 import com.example.hotelbooking.dto.voucher.VoucherValidateRequestDTO;
 import com.example.hotelbooking.dto.voucher.VoucherValidateResponseDTO;
+import com.example.hotelbooking.enums.BookingStatusEnum;
+import com.example.hotelbooking.enums.NotificationTypeEnum;
 import com.example.hotelbooking.enums.StatusEnum;
 import com.example.hotelbooking.enums.UserRoleEnum;
+import com.example.hotelbooking.enums.UserVoucherSourceEnum;
 import com.example.hotelbooking.enums.VoucherDiscountTypeEnum;
+import com.example.hotelbooking.enums.VoucherGiftTargetEnum;
 import com.example.hotelbooking.enums.VoucherScopeEnum;
 import com.example.hotelbooking.enums.VoucherUsageStatusEnum;
 import com.example.hotelbooking.event.VoucherRedeemedEvent;
@@ -31,10 +45,13 @@ import com.example.hotelbooking.model.Accommodation;
 import com.example.hotelbooking.model.Booking;
 import com.example.hotelbooking.model.User;
 import com.example.hotelbooking.model.UserAuthProvider;
+import com.example.hotelbooking.model.UserVoucher;
 import com.example.hotelbooking.model.Voucher;
 import com.example.hotelbooking.model.VoucherUsage;
 import com.example.hotelbooking.repository.AccommodationRepository;
 import com.example.hotelbooking.repository.UserAuthProviderRepository;
+import com.example.hotelbooking.repository.UserRepository;
+import com.example.hotelbooking.repository.UserVoucherRepository;
 import com.example.hotelbooking.repository.VoucherRepository;
 import com.example.hotelbooking.repository.VoucherUsageRepository;
 import com.example.hotelbooking.security.AccommodationAccessValidator;
@@ -50,6 +67,12 @@ public class VoucherService {
     public static final boolean FEATURE_VOUCHER_ENABLED = true;
     public static final int MAX_VOUCHERS_PER_BOOKING = 1;
     public static final boolean ALLOW_VOUCHER_DELETE_WITH_USAGE = false;
+    private static final String AUTO_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private static final SecureRandom CODE_RANDOM = new SecureRandom();
+    private static final List<BookingStatusEnum> PAST_GUEST_STATUSES = List.of(
+            BookingStatusEnum.CONFIRMED,
+            BookingStatusEnum.CHECKED_IN,
+            BookingStatusEnum.CHECKED_OUT);
 
     private final VoucherRepository voucherRepository;
     private final VoucherUsageRepository voucherUsageRepository;
@@ -57,17 +80,33 @@ public class VoucherService {
     private final UserAuthProviderRepository userAuthProviderRepository;
     private final ApplicationEventPublisher eventPublisher;
 
+    @Autowired(required = false)
+    private UserVoucherRepository userVoucherRepository;
+
+    @Autowired(required = false)
+    private UserRepository userRepository;
+
+    @Autowired(required = false)
+    private NotificationService notificationService;
+
     @Transactional
     public VoucherResponseDTO createVoucher(String providerId, VoucherRequestDTO dto) {
         UserAuthProvider auth = resolveAuth(providerId);
         validateRequestDatesAndValues(dto);
 
-        String normalizedCode = normalizeCode(dto.getCode());
-        if (voucherRepository.existsByCodeIgnoreCase(normalizedCode)) {
-            throw new ConflictException("VOUCHER_CODE_EXISTS", "Mã voucher '" + normalizedCode + "' đã tồn tại.");
-        }
-
         Accommodation targetAccommodation = resolveAndAuthorizeScope(auth, dto.getScope(), dto.getAccommodationId());
+
+        String normalizedCode;
+        if (dto.getCode() == null || dto.getCode().isBlank()) {
+            normalizedCode = generateUniqueCode(dto.getScope(), targetAccommodation);
+        } else {
+            normalizedCode = normalizeCode(dto.getCode());
+            validateCustomCodeFormat(normalizedCode);
+            if (voucherRepository.existsByCodeIgnoreCase(normalizedCode)) {
+                throw new ConflictException("VOUCHER_CODE_EXISTS",
+                        "Mã voucher '" + normalizedCode + "' đã tồn tại. Vui lòng để trống để hệ thống tự sinh mã duy nhất hoặc chọn mã khác.");
+            }
+        }
 
         Voucher voucher = Voucher.builder()
                 .code(normalizedCode)
@@ -193,6 +232,251 @@ public class VoucherService {
                 .findAvailablePublicVouchers(accommodationId, now, pageable)
                 .map(this::toDto);
         return PagedResponse.from(result);
+    }
+
+    // =========================================================================
+    // VÍ VOUCHER KHÁCH HÀNG & TẶNG VOUCHER (SÀN / CƠ SỞ)
+    // =========================================================================
+
+    @Transactional(readOnly = true)
+    public List<UserVoucherWalletItemDTO> getMyVoucherWallet(
+            String providerId, Long accommodationId, BigDecimal orderAmount) {
+        UserAuthProvider auth = resolveAuth(providerId);
+        Long userId = auth.getUser().getId();
+        if (userVoucherRepository == null) {
+            return List.of();
+        }
+        LocalDateTime now = LocalDateTime.now(BookingPolicyConstants.SYSTEM_ZONE_ID);
+        List<UserVoucher> savedList = userVoucherRepository.findWalletByUserId(userId);
+        List<UserVoucherWalletItemDTO> items = new ArrayList<>();
+        for (UserVoucher uv : savedList) {
+            Voucher v = uv.getVoucher();
+            // Nếu lọc theo accommodationId (ở màn thanh toán), chỉ giữ mã PLATFORM hoặc mã đúng cơ sở đó
+            if (accommodationId != null && v.getScope() == VoucherScopeEnum.ACCOMMODATION) {
+                Long vAccId = v.getAccommodation() != null ? v.getAccommodation().getAccommodationId() : null;
+                if (vAccId == null || !vAccId.equals(accommodationId)) {
+                    continue;
+                }
+            }
+            items.add(toWalletItemDto(uv, userId, accommodationId, orderAmount, now));
+        }
+        return items;
+    }
+
+    @Transactional
+    public UserVoucherWalletItemDTO saveVoucherToWallet(String providerId, String rawCode) {
+        UserAuthProvider auth = resolveAuth(providerId);
+        User user = auth.getUser();
+        String code = normalizeCode(rawCode);
+
+        Voucher voucher = voucherRepository.findByCodeIgnoreCaseAndIsDeletedFalse(code)
+                .orElseThrow(() -> new NotFoundException("Mã voucher '" + code + "' không tồn tại."));
+
+        LocalDateTime now = LocalDateTime.now(BookingPolicyConstants.SYSTEM_ZONE_ID);
+        if (voucher.getStatus() != StatusEnum.ACTIVE) {
+            throw new BadRequestException("VOUCHER_INACTIVE", "Mã voucher hiện đang tạm ngưng hoạt động.");
+        }
+        if (now.isAfter(voucher.getEndAt())) {
+            throw new BadRequestException("VOUCHER_EXPIRED", "Mã voucher đã hết hạn sử dụng.");
+        }
+        if (voucher.getUsedCount() >= voucher.getTotalQuota()) {
+            throw new ConflictException("VOUCHER_EXHAUSTED", "Mã voucher đã hết lượt sử dụng.");
+        }
+
+        UserVoucher existing = userVoucherRepository
+                .findByUser_IdAndVoucher_VoucherId(user.getId(), voucher.getVoucherId())
+                .orElse(null);
+        if (existing != null) {
+            return toWalletItemDto(existing, user.getId(), null, null, now);
+        }
+
+        UserVoucher saved = userVoucherRepository.save(UserVoucher.builder()
+                .user(user)
+                .voucher(voucher)
+                .source(UserVoucherSourceEnum.CLAIMED)
+                .savedAt(now)
+                .build());
+        return toWalletItemDto(saved, user.getId(), null, null, now);
+    }
+
+    @Transactional
+    public GiftVoucherResponseDTO giftVoucherToUsers(
+            String providerId, Long voucherId, GiftVoucherRequestDTO req) {
+        UserAuthProvider auth = resolveAuth(providerId);
+        Voucher voucher = voucherRepository.findById(voucherId)
+                .filter(v -> !Boolean.TRUE.equals(v.getIsDeleted()))
+                .orElseThrow(() -> new NotFoundException("Không tìm thấy voucher với ID: " + voucherId));
+
+        authorizeVoucherManagement(auth, voucher);
+
+        LocalDateTime now = LocalDateTime.now(BookingPolicyConstants.SYSTEM_ZONE_ID);
+        if (voucher.getStatus() != StatusEnum.ACTIVE) {
+            throw new BadRequestException("VOUCHER_INACTIVE", "Chỉ có thể tặng voucher đang hoạt động (ACTIVE).");
+        }
+        if (now.isAfter(voucher.getEndAt())) {
+            throw new BadRequestException("VOUCHER_EXPIRED", "Không thể tặng voucher đã hết hạn sử dụng.");
+        }
+
+        List<User> targets;
+        List<String> notFoundEmails = new ArrayList<>();
+        if (req.getTargetType() == VoucherGiftTargetEnum.ALL_CUSTOMERS) {
+            targets = userRepository.findByRoleAndIsDeletedFalse(UserRoleEnum.ROLE_CUSTOMER);
+        } else if (req.getTargetType() == VoucherGiftTargetEnum.FAVORITED_CUSTOMERS) {
+            targets = (voucher.getScope() == VoucherScopeEnum.ACCOMMODATION && voucher.getAccommodation() != null)
+                    ? userRepository.findFavoritedCustomersByAccommodationId(voucher.getAccommodation().getAccommodationId())
+                    : userRepository.findAllFavoritedCustomers();
+        } else if (req.getTargetType() == VoucherGiftTargetEnum.PAST_GUESTS) {
+            targets = (voucher.getScope() == VoucherScopeEnum.ACCOMMODATION && voucher.getAccommodation() != null)
+                    ? userRepository.findPastGuestsByAccommodationId(
+                            voucher.getAccommodation().getAccommodationId(), PAST_GUEST_STATUSES)
+                    : userRepository.findAllPastGuests(PAST_GUEST_STATUSES);
+        } else {
+            List<String> rawEmails = req.getEmails();
+            if (rawEmails == null || rawEmails.isEmpty()) {
+                throw new BadRequestException("Vui lòng nhập ít nhất 1 địa chỉ email khách hàng.");
+            }
+            Set<String> normalizedEmails = rawEmails.stream()
+                    .filter(e -> e != null && !e.isBlank())
+                    .map(e -> e.trim().toLowerCase(Locale.ROOT))
+                    .collect(Collectors.toCollection(LinkedHashSet::new));
+            if (normalizedEmails.isEmpty()) {
+                throw new BadRequestException("Vui lòng nhập ít nhất 1 địa chỉ email hợp lệ.");
+            }
+            targets = userRepository.findByEmailInIgnoreCaseAndIsDeletedFalse(normalizedEmails);
+            Set<String> foundEmails = targets.stream()
+                    .filter(u -> u.getEmail() != null)
+                    .map(u -> u.getEmail().trim().toLowerCase(Locale.ROOT))
+                    .collect(Collectors.toSet());
+            for (String email : normalizedEmails) {
+                if (!foundEmails.contains(email)) {
+                    notFoundEmails.add(email);
+                }
+            }
+        }
+
+        int giftedCount = 0;
+        int skipped = 0;
+        String senderLabel = voucher.getScope() == VoucherScopeEnum.PLATFORM
+                ? "VnTravel"
+                : (voucher.getAccommodation() != null
+                        ? voucher.getAccommodation().getAccommodationName()
+                        : "Cơ sở lưu trú");
+        String discountLabel = voucher.getDiscountType() == VoucherDiscountTypeEnum.PERCENTAGE
+                ? voucher.getDiscountValue().stripTrailingZeros().toPlainString() + "%"
+                : voucher.getDiscountValue().setScale(0, RoundingMode.HALF_UP).toPlainString() + " đ";
+
+        for (User target : targets) {
+            if (userVoucherRepository.existsByUser_IdAndVoucher_VoucherId(target.getId(), voucher.getVoucherId())) {
+                skipped++;
+                continue;
+            }
+            userVoucherRepository.save(UserVoucher.builder()
+                    .user(target)
+                    .voucher(voucher)
+                    .source(UserVoucherSourceEnum.GIFTED)
+                    .savedAt(now)
+                    .build());
+            giftedCount++;
+
+            if (notificationService != null) {
+                try {
+                    notificationService.createAndDispatch(
+                            target.getId(),
+                            NotificationTypeEnum.SYSTEM,
+                            "Bạn vừa nhận được mã giảm giá mới!",
+                            senderLabel + " tặng bạn mã " + voucher.getCode() + " giảm " + discountLabel
+                                    + ". Kiểm tra ngay trong Ví voucher của bạn.",
+                            "VOUCHER",
+                            voucher.getVoucherId());
+                } catch (Exception ignored) {
+                    // Không làm rollback giao dịch tặng voucher nếu lỗi push notification
+                }
+            }
+        }
+
+        return GiftVoucherResponseDTO.builder()
+                .voucherCode(voucher.getCode())
+                .totalTargets(targets.size())
+                .giftedCount(giftedCount)
+                .skippedAlreadyOwned(skipped)
+                .notFoundEmails(notFoundEmails)
+                .build();
+    }
+
+    private UserVoucherWalletItemDTO toWalletItemDto(
+            UserVoucher uv, Long userId, Long accommodationId, BigDecimal orderAmount, LocalDateTime now) {
+        Voucher v = uv.getVoucher();
+        int remaining = Math.max(0, v.getTotalQuota() - v.getUsedCount());
+        long userUsed = voucherUsageRepository.countByVoucher_VoucherIdAndUser_IdAndStatus(
+                v.getVoucherId(), userId, VoucherUsageStatusEnum.APPLIED);
+
+        String walletStatus;
+        if (userUsed >= v.getMaxUsagePerUser()) {
+            walletStatus = "USED";
+        } else if (now.isAfter(v.getEndAt())) {
+            walletStatus = "EXPIRED";
+        } else if (v.getStatus() != StatusEnum.ACTIVE || remaining <= 0) {
+            walletStatus = "INACTIVE";
+        } else {
+            walletStatus = "AVAILABLE";
+        }
+
+        boolean eligible = "AVAILABLE".equals(walletStatus);
+        String reason = null;
+        BigDecimal estimatedDiscount = null;
+
+        if (!eligible) {
+            reason = switch (walletStatus) {
+                case "USED" -> "Bạn đã sử dụng hết lượt của mã này";
+                case "EXPIRED" -> "Mã đã hết hạn sử dụng";
+                default -> remaining <= 0 ? "Mã đã hết lượt sử dụng" : "Mã đang tạm ngưng";
+            };
+        } else if (now.isBefore(v.getStartAt())) {
+            eligible = false;
+            reason = "Chưa đến thời gian áp dụng";
+        } else if (accommodationId != null && v.getScope() == VoucherScopeEnum.ACCOMMODATION) {
+            Long vAccId = v.getAccommodation() != null ? v.getAccommodation().getAccommodationId() : null;
+            if (vAccId == null || !vAccId.equals(accommodationId)) {
+                eligible = false;
+                reason = "Không áp dụng cho cơ sở lưu trú này";
+            }
+        }
+
+        if (eligible && orderAmount != null) {
+            if (orderAmount.compareTo(v.getMinOrderValue()) < 0) {
+                eligible = false;
+                reason = "Đơn tối thiểu " + v.getMinOrderValue().setScale(0, RoundingMode.HALF_UP) + " đ";
+            } else {
+                estimatedDiscount = calculateDiscount(v, orderAmount);
+            }
+        }
+
+        return UserVoucherWalletItemDTO.builder()
+                .userVoucherId(uv.getUserVoucherId())
+                .voucherId(v.getVoucherId())
+                .code(v.getCode())
+                .scope(v.getScope())
+                .accommodationId(v.getAccommodation() != null ? v.getAccommodation().getAccommodationId() : null)
+                .accommodationName(v.getAccommodation() != null ? v.getAccommodation().getAccommodationName() : null)
+                .discountType(v.getDiscountType())
+                .discountValue(v.getDiscountValue())
+                .maxDiscountAmount(v.getMaxDiscountAmount())
+                .minOrderValue(v.getMinOrderValue())
+                .totalQuota(v.getTotalQuota())
+                .usedCount(v.getUsedCount())
+                .remainingQuota(remaining)
+                .maxUsagePerUser(v.getMaxUsagePerUser())
+                .userUsedCount(userUsed)
+                .startAt(v.getStartAt())
+                .endAt(v.getEndAt())
+                .status(v.getStatus())
+                .source(uv.getSource())
+                .savedAt(uv.getSavedAt())
+                .walletStatus(walletStatus)
+                .eligibleForOrder(eligible)
+                .ineligibleReason(reason)
+                .estimatedDiscount(estimatedDiscount)
+                .build();
     }
 
     @Transactional(readOnly = true)
@@ -421,6 +705,33 @@ public class VoucherService {
             throw new BadRequestException("Mã voucher không được để trống.");
         }
         return rawCode.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private void validateCustomCodeFormat(String normalizedCode) {
+        if (normalizedCode.length() < 3 || normalizedCode.length() > 50) {
+            throw new BadRequestException("Mã voucher phải từ 3 đến 50 ký tự.");
+        }
+        if (!normalizedCode.matches("^[A-Z0-9_-]+$")) {
+            throw new BadRequestException("Mã voucher chỉ được chứa chữ in hoa không dấu, chữ số, dấu '-' hoặc '_'.");
+        }
+    }
+
+    private String generateUniqueCode(VoucherScopeEnum scope, Accommodation accommodation) {
+        String prefix = (scope == VoucherScopeEnum.ACCOMMODATION && accommodation != null)
+                ? "HT" + accommodation.getAccommodationId() + "-"
+                : "VNT-";
+        for (int attempt = 0; attempt < 20; attempt++) {
+            StringBuilder suffix = new StringBuilder(6);
+            for (int i = 0; i < 6; i++) {
+                suffix.append(AUTO_CODE_ALPHABET.charAt(CODE_RANDOM.nextInt(AUTO_CODE_ALPHABET.length())));
+            }
+            String candidate = prefix + suffix;
+            if (!voucherRepository.existsByCodeIgnoreCase(candidate)) {
+                return candidate;
+            }
+        }
+        throw new ConflictException("VOUCHER_CODE_GENERATION_FAILED",
+                "Không thể tạo mã voucher ngẫu nhiên lúc này. Vui lòng thử lại.");
     }
 
     private VoucherResponseDTO toDto(Voucher v) {

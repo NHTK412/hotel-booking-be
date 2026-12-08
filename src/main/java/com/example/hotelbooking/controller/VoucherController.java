@@ -1,5 +1,8 @@
 package com.example.hotelbooking.controller;
 
+import java.math.BigDecimal;
+import java.util.List;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -16,6 +19,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.example.hotelbooking.dto.common.PagedResponse;
+import com.example.hotelbooking.dto.voucher.GiftVoucherRequestDTO;
+import com.example.hotelbooking.dto.voucher.GiftVoucherResponseDTO;
+import com.example.hotelbooking.dto.voucher.SaveVoucherWalletRequestDTO;
+import com.example.hotelbooking.dto.voucher.UserVoucherWalletItemDTO;
 import com.example.hotelbooking.dto.voucher.VoucherRequestDTO;
 import com.example.hotelbooking.dto.voucher.VoucherResponseDTO;
 import com.example.hotelbooking.dto.voucher.VoucherValidateRequestDTO;
@@ -55,6 +62,39 @@ public class VoucherController {
             @Valid @RequestBody VoucherValidateRequestDTO request) {
         VoucherValidateResponseDTO res = voucherService.validateVoucher(userDetails.getProviderId(), request);
         return ResponseEntity.ok(new ApiResponse<>(true, "Kiểm tra mã voucher thành công", res));
+    }
+
+    @Operation(summary = "Danh sách voucher trong ví của khách hàng (Customer)", description = "Trả về các mã đã lưu hoặc được tặng, hỗ trợ lọc theo cơ sở lưu trú và kiểm tra điều kiện đơn hàng")
+    @GetMapping("/wallet")
+    public ResponseEntity<ApiResponse<List<UserVoucherWalletItemDTO>>> getMyVoucherWallet(
+            @AuthenticationPrincipal CustomUserDetails userDetails,
+            @RequestParam(required = false) Long accommodationId,
+            @RequestParam(required = false) BigDecimal orderAmount) {
+        List<UserVoucherWalletItemDTO> data = voucherService.getMyVoucherWallet(
+                userDetails.getProviderId(), accommodationId, orderAmount);
+        return ResponseEntity.ok(new ApiResponse<>(true, "Lấy ví voucher thành công", data));
+    }
+
+    @Operation(summary = "Lưu mã voucher vào ví khách hàng (Customer)", description = "Nhập mã để lưu vào ví voucher cá nhân (idempotent)")
+    @PostMapping("/wallet/save")
+    public ResponseEntity<ApiResponse<UserVoucherWalletItemDTO>> saveVoucherToWallet(
+            @AuthenticationPrincipal CustomUserDetails userDetails,
+            @Valid @RequestBody SaveVoucherWalletRequestDTO request) {
+        UserVoucherWalletItemDTO saved = voucherService.saveVoucherToWallet(
+                userDetails.getProviderId(), request.getCode());
+        return ResponseEntity.ok(new ApiResponse<>(true, "Đã lưu mã khuyến mãi vào ví voucher", saved));
+    }
+
+    @Operation(summary = "Tặng voucher vào ví khách hàng (Admin & Manager)", description = "Phát mã voucher cho toàn bộ khách hàng hoặc danh sách email cụ thể kèm thông báo")
+    @PreAuthorize("hasAnyRole('ADMIN', 'HOST')")
+    @PostMapping("/{id}/gift")
+    public ResponseEntity<ApiResponse<GiftVoucherResponseDTO>> giftVoucher(
+            @AuthenticationPrincipal CustomUserDetails userDetails,
+            @PathVariable Long id,
+            @Valid @RequestBody GiftVoucherRequestDTO request) {
+        GiftVoucherResponseDTO res = voucherService.giftVoucherToUsers(
+                userDetails.getProviderId(), id, request);
+        return ResponseEntity.ok(new ApiResponse<>(true, "Tặng voucher thành công", res));
     }
 
     @Operation(summary = "Danh sách voucher quản trị (Admin & Manager)", description = "Admin xem toàn bộ hoặc lọc theo accommodationId/isDeleted; Manager xem voucher thuộc cơ sở mình quản lý")
