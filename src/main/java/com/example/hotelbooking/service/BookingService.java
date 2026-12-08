@@ -362,6 +362,13 @@ public class BookingService {
                 }
 
                 BookingStatusEnum oldStatus = booking.getStatus();
+                LocalDateTime now = LocalDateTime.now(BookingPolicyConstants.SYSTEM_ZONE_ID);
+                if (status == BookingStatusEnum.CHECKED_IN && booking.getActualCheckInAt() == null) {
+                        booking.setActualCheckInAt(now);
+                }
+                if (status == BookingStatusEnum.CHECKED_OUT) {
+                        booking.setActualCheckOutAt(now);
+                }
                 booking.setStatus(status);
                 bookingRepository.save(booking);
 

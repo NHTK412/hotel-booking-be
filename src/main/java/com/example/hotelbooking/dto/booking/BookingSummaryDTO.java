@@ -25,4 +25,5 @@ public class BookingSummaryDTO {
     private String accommodationName;
     private String roomTypeName;
     private String roomNumber;
+    private String bookingSource;
 }

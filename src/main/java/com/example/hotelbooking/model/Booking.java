@@ -4,6 +4,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.example.hotelbooking.enums.BookingSourceEnum;
 import com.example.hotelbooking.enums.BookingStatusEnum;
 
 import jakarta.persistence.Column;
@@ -69,11 +70,11 @@ public class Booking extends BaseEntity {
     @Column(name = "customerPhone", nullable = false)
     private String customerPhone;
 
-    @Column(name = "customerEmail", nullable = false)
+    @Column(name = "customerEmail", nullable = true)
     private String customerEmail;
 
     @ManyToOne(fetch = jakarta.persistence.FetchType.LAZY)
-    @JoinColumn(name = "userId", nullable = false)
+    @JoinColumn(name = "userId", nullable = true)
     private User user;
 
     @ManyToOne(fetch = jakarta.persistence.FetchType.LAZY)
@@ -89,4 +90,17 @@ public class Booking extends BaseEntity {
     // Thời gian hủy
     @Column(name = "expiredAt")
     private LocalDateTime expiredAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "booking_source", nullable = false)
+    private BookingSourceEnum bookingSource = BookingSourceEnum.ONLINE;
+
+    @Column(name = "created_by_user_id")
+    private Long createdByUserId;
+
+    @Column(name = "actual_check_in_at")
+    private LocalDateTime actualCheckInAt;
+
+    @Column(name = "actual_check_out_at")
+    private LocalDateTime actualCheckOutAt;
 }
