@@ -59,6 +59,9 @@ public class RefundService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private AuditLogService auditLogService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private WalletService walletService;
+
     @Transactional(readOnly = true)
     public CancelPreviewResponseDTO previewCancel(String providerId, Long bookingId) {
         User user = resolveUser(providerId);
@@ -162,6 +165,11 @@ public class RefundService {
                 .status(RefundStatusEnum.PENDING)
                 .build();
         Refund saved = refundRepository.save(refund);
+
+        if (walletService != null && saved.getAmount() != null && saved.getAmount().compareTo(BigDecimal.ZERO) > 0) {
+            walletService.creditRefundToCustomerWallet(
+                    booking, saved.getAmount(), reason, "REFUND_CREDIT_" + saved.getRefundId());
+        }
 
         eventPublisher.publishEvent(new RefundRequestedEvent(
                 saved.getRefundId(),
