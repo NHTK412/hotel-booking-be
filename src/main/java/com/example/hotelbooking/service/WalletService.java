@@ -25,6 +25,8 @@ import com.example.hotelbooking.dto.wallet.WalletTransactionDTO;
 import com.example.hotelbooking.dto.wallet.WithdrawalRequestDTO;
 import com.example.hotelbooking.enums.AccommodationStaffRoleEnum;
 import com.example.hotelbooking.enums.UserRoleEnum;
+import com.example.hotelbooking.enums.VoucherScopeEnum;
+import com.example.hotelbooking.enums.VoucherUsageStatusEnum;
 import com.example.hotelbooking.enums.WalletDirectionEnum;
 import com.example.hotelbooking.enums.WalletOwnerTypeEnum;
 import com.example.hotelbooking.enums.WalletReferenceTypeEnum;
@@ -41,6 +43,7 @@ import com.example.hotelbooking.model.Booking;
 import com.example.hotelbooking.model.SystemSetting;
 import com.example.hotelbooking.model.User;
 import com.example.hotelbooking.model.UserAuthProvider;
+import com.example.hotelbooking.model.VoucherUsage;
 import com.example.hotelbooking.model.Wallet;
 import com.example.hotelbooking.model.WalletTransaction;
 import com.example.hotelbooking.model.WithdrawalRequest;
@@ -48,6 +51,7 @@ import com.example.hotelbooking.repository.AccommodationRepository;
 import com.example.hotelbooking.repository.SystemSettingRepository;
 import com.example.hotelbooking.repository.UserAuthProviderRepository;
 import com.example.hotelbooking.repository.UserRepository;
+import com.example.hotelbooking.repository.VoucherUsageRepository;
 import com.example.hotelbooking.repository.WalletRepository;
 import com.example.hotelbooking.repository.WalletTransactionRepository;
 import com.example.hotelbooking.repository.WithdrawalRequestRepository;
@@ -86,6 +90,9 @@ public class WalletService {
 
     @Autowired(required = false)
     private StorageService storageService;
+
+    @Autowired(required = false)
+    private VoucherUsageRepository voucherUsageRepository;
 
     @Autowired(required = false)
     private MinioProperties minioProperties;
@@ -278,14 +285,33 @@ public class WalletService {
             return;
         }
 
+        BigDecimal platformSubsidy = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        String platformVoucherCode = null;
+        if (voucherUsageRepository != null) {
+            VoucherUsage appliedUsage = voucherUsageRepository
+                    .findByBooking_BookingIdAndStatus(booking.getBookingId(), VoucherUsageStatusEnum.APPLIED)
+                    .orElse(null);
+            if (appliedUsage != null
+                    && appliedUsage.getVoucher() != null
+                    && appliedUsage.getVoucher().getScope() == VoucherScopeEnum.PLATFORM
+                    && appliedUsage.getDiscountAmount() != null
+                    && appliedUsage.getDiscountAmount().compareTo(BigDecimal.ZERO) > 0) {
+                platformSubsidy = scale(appliedUsage.getDiscountAmount());
+                platformVoucherCode = appliedUsage.getVoucher().getCode();
+            }
+        }
+
+        // Hoa hồng sàn tính trên giá trị trước mã sàn (nếu dùng mã cơ sở thì platformSubsidy = 0, tính trên finalPrice)
+        BigDecimal commissionBase = releaseGross.add(platformSubsidy);
         BigDecimal commissionPercent = getPlatformCommissionPercent();
-        BigDecimal commissionAmount = releaseGross.multiply(commissionPercent)
+        BigDecimal commissionAmount = commissionBase.multiply(commissionPercent)
                 .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
-        BigDecimal netAmount = releaseGross.subtract(commissionAmount);
+        BigDecimal netAmount = commissionBase.subtract(commissionAmount);
 
         accWallet.setPendingBalance(currentPending.subtract(releaseGross));
         BigDecimal availBefore = scale(accWallet.getAvailableBalance());
         BigDecimal availAfterGross = availBefore.add(releaseGross);
+        BigDecimal availAfterSubsidy = availAfterGross.add(platformSubsidy);
         BigDecimal availFinal = availBefore.add(netAmount);
         accWallet.setAvailableBalance(availFinal);
         walletRepository.save(accWallet);
@@ -303,13 +329,50 @@ public class WalletService {
                 .description("Quyết toán doanh thu sau trả phòng đơn #" + booking.getBookingId())
                 .build());
 
+        if (platformSubsidy.compareTo(BigDecimal.ZERO) > 0) {
+            String subsidyDesc = platformVoucherCode != null
+                    ? "Trợ giá mã khuyến mãi sàn (" + platformVoucherCode + ") đơn #" + booking.getBookingId()
+                    : "Trợ giá mã khuyến mãi sàn đơn #" + booking.getBookingId();
+            walletTransactionRepository.save(WalletTransaction.builder()
+                    .wallet(accWallet)
+                    .type(WalletTransactionTypeEnum.PLATFORM_SUBSIDY)
+                    .direction(WalletDirectionEnum.CREDIT)
+                    .amount(platformSubsidy)
+                    .balanceBefore(availAfterGross)
+                    .balanceAfter(availAfterSubsidy)
+                    .referenceType(WalletReferenceTypeEnum.BOOKING)
+                    .referenceId(booking.getBookingId())
+                    .idempotencyKey("PLATFORM_SUBSIDY_BOOKING_" + booking.getBookingId())
+                    .description(subsidyDesc)
+                    .build());
+
+            Wallet platformWallet = getOrCreateWalletForUpdate(WalletOwnerTypeEnum.PLATFORM, PLATFORM_OWNER_ID);
+            BigDecimal platBeforeSub = scale(platformWallet.getAvailableBalance());
+            BigDecimal platAfterSub = platBeforeSub.subtract(platformSubsidy);
+            platformWallet.setAvailableBalance(platAfterSub);
+            walletRepository.save(platformWallet);
+
+            walletTransactionRepository.save(WalletTransaction.builder()
+                    .wallet(platformWallet)
+                    .type(WalletTransactionTypeEnum.PLATFORM_SUBSIDY)
+                    .direction(WalletDirectionEnum.DEBIT)
+                    .amount(platformSubsidy)
+                    .balanceBefore(platBeforeSub)
+                    .balanceAfter(platAfterSub)
+                    .referenceType(WalletReferenceTypeEnum.BOOKING)
+                    .referenceId(booking.getBookingId())
+                    .idempotencyKey("PLATFORM_SUBSIDY_DEBIT_BOOKING_" + booking.getBookingId())
+                    .description("Chi trợ giá mã sàn (" + platformVoucherCode + ") cho đơn #" + booking.getBookingId())
+                    .build());
+        }
+
         if (commissionAmount.compareTo(BigDecimal.ZERO) > 0) {
             walletTransactionRepository.save(WalletTransaction.builder()
                     .wallet(accWallet)
                     .type(WalletTransactionTypeEnum.COMMISSION_DEDUCT)
                     .direction(WalletDirectionEnum.DEBIT)
                     .amount(commissionAmount)
-                    .balanceBefore(availAfterGross)
+                    .balanceBefore(availAfterSubsidy)
                     .balanceAfter(availFinal)
                     .referenceType(WalletReferenceTypeEnum.BOOKING)
                     .referenceId(booking.getBookingId())
