@@ -73,6 +73,9 @@ public class BookingService {
         @org.springframework.beans.factory.annotation.Autowired(required = false)
         private AuditLogService auditLogService;
 
+        @org.springframework.beans.factory.annotation.Autowired(required = false)
+        private WalletService walletService;
+
         public BookingService(BookingRepository bookingRepository, RoomTypeRepository roomTypeRepository,
                         RoomRepository roomRepository, UserRepository userRepository,
                         UserAuthProviderRepository userAuthProviderRepository, FcmService fcmService,
@@ -361,6 +364,10 @@ public class BookingService {
                 BookingStatusEnum oldStatus = booking.getStatus();
                 booking.setStatus(status);
                 bookingRepository.save(booking);
+
+                if (status == BookingStatusEnum.CHECKED_OUT && walletService != null) {
+                        walletService.settleEscrowOnCheckout(booking);
+                }
 
                 if (auditLogService != null) {
                         Long actorId = userAuthProvider.getUser() != null ? userAuthProvider.getUser().getId() : null;

@@ -57,6 +57,9 @@ public class ZaloPayService {
     private final RefundService refundService;
     private final ApplicationEventPublisher eventPublisher;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private WalletService walletService;
+
     private String getAppTransId(Long bookingId) {
         String date = new SimpleDateFormat("yyMMdd").format(new Date());
         String shortUuid = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
@@ -112,6 +115,50 @@ public class ZaloPayService {
         }
 
         String appTransId = getAppTransId(req.getBookingId());
+
+        // Thanh toán trực tiếp bằng Ví nội bộ Khách hàng (trừ số dư khả dụng & xác nhận đơn tức thì)
+        if (provider == ProviderEnum.WALLET) {
+            if (walletService == null) {
+                throw new ConflictException("WALLET_UNAVAILABLE", "Hệ thống ví nội bộ hiện chưa sẵn sàng.");
+            }
+            BigDecimal bookingAmount = BigDecimal.valueOf(b.getFinalPrice()).setScale(2, RoundingMode.HALF_UP);
+            walletService.debitCustomerWalletForBooking(currentUserId, b, bookingAmount);
+
+            Payment walletPayment = new Payment();
+            walletPayment.setBooking(b);
+            walletPayment.setProvider(ProviderEnum.WALLET);
+            walletPayment.setAmount(b.getFinalPrice());
+            walletPayment.setStatus(PaymentStatusEnum.SUCCESS);
+            walletPayment.setProviderTransId("WALLET_" + appTransId);
+            walletPayment.setIdempotencyKey(req.getIdempotencyKey() != null ? req.getIdempotencyKey().trim() : null);
+            paymentRepository.save(walletPayment);
+
+            BookingStateMachine.validateTransition(b.getStatus(), BookingStatusEnum.CONFIRMED);
+            b.setStatus(BookingStatusEnum.CONFIRMED);
+            bookingRepository.save(b);
+
+            walletService.holdEscrowForOnlineBooking(b, bookingAmount);
+
+            eventPublisher.publishEvent(new PaymentSucceededEvent(
+                    b.getBookingId(),
+                    walletPayment.getPaymentId(),
+                    walletPayment.getProviderTransId(),
+                    b.getCustomerEmail(),
+                    b.getCustomerName(),
+                    b.getRoom().getRoomType().getAccommodation().getAccommodationName(),
+                    b.getRoom().getRoomType().getAccommodation().getAddress(),
+                    b.getRoom().getRoomType().getName(),
+                    b.getRoom().getName(),
+                    b.getFinalPrice()));
+
+            return ZaloPayResponseDTO.builder()
+                    .returnCode(1)
+                    .returnMessage("Thanh toán bằng ví nội bộ thành công")
+                    .orderToken(walletPayment.getProviderTransId())
+                    .provider(ProviderEnum.WALLET.name())
+                    .build();
+        }
+
         PaymentGatewayAdapter adapter = paymentGatewayFactory.getAdapter(provider);
 
         long amountVnd = BigDecimal.valueOf(b.getFinalPrice()).setScale(0, RoundingMode.HALF_UP).longValue();
@@ -244,6 +291,10 @@ public class ZaloPayService {
         BookingStateMachine.validateTransition(booking.getStatus(), BookingStatusEnum.CONFIRMED);
         booking.setStatus(BookingStatusEnum.CONFIRMED);
         bookingRepository.save(booking);
+
+        if (walletService != null) {
+            walletService.holdEscrowForOnlineBooking(booking, receivedAmount);
+        }
 
         eventPublisher.publishEvent(new PaymentSucceededEvent(
                 booking.getBookingId(),
