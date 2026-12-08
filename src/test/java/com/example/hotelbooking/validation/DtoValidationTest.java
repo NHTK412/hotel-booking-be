@@ -54,9 +54,25 @@ class DtoValidationTest {
             dto.setEmail("user@example.com");
             dto.setPassword("Secret123!");
             dto.setPhone("0912345678");
+            dto.setOtp("123456");
 
             Set<ConstraintViolation<AuthRegisterDTO>> violations = validator.validate(dto);
             assertTrue(violations.isEmpty(), "Expected no violations for valid AuthRegisterDTO");
+        }
+
+        @Test
+        @DisplayName("Should fail when otp is missing or not 6 digits")
+        void shouldFailWithInvalidOtp() {
+            AuthRegisterDTO dto = new AuthRegisterDTO();
+            dto.setName("Nguyen Van A");
+            dto.setEmail("user@example.com");
+            dto.setPassword("Secret123!");
+            dto.setPhone("0912345678");
+            dto.setOtp("123");
+
+            Set<ConstraintViolation<AuthRegisterDTO>> violations = validator.validate(dto);
+            assertFalse(violations.isEmpty());
+            assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("otp")));
         }
 
         @Test

@@ -21,16 +21,20 @@ import com.example.hotelbooking.dto.booking.BookingDetailDTO;
 import com.example.hotelbooking.dto.booking.BookingReportMonthDTO;
 import com.example.hotelbooking.dto.booking.BookingRequestDTO;
 import com.example.hotelbooking.dto.booking.BookingSummaryDTO;
+import com.example.hotelbooking.dto.booking.WalkInBookingRequestDTO;
+import com.example.hotelbooking.dto.booking.WalkInBookingResponseDTO;
 import com.example.hotelbooking.dto.refund.CancelBookingRequestDTO;
 import com.example.hotelbooking.dto.refund.CancelPreviewResponseDTO;
 import com.example.hotelbooking.enums.BookingStatusEnum;
 import com.example.hotelbooking.security.CustomUserDetails;
 import com.example.hotelbooking.service.BookingService;
 import com.example.hotelbooking.service.RefundService;
+import com.example.hotelbooking.service.WalkInBookingService;
 import com.example.hotelbooking.util.ApiResponse;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
 @Tag(name = "4. Đặt Phòng & Báo Cáo Doanh Thu (Bookings & Revenue)", description = "Các API đặt phòng, quản lý trạng thái đơn đặt, hủy phòng và báo cáo thống kê doanh thu cho Host")
@@ -41,9 +45,29 @@ public class BookingController {
         private final BookingService bookingService;
         private final RefundService refundService;
 
+        @org.springframework.beans.factory.annotation.Autowired(required = false)
+        private WalkInBookingService walkInBookingService;
+
         public BookingController(BookingService bookingService, RefundService refundService) {
                 this.bookingService = bookingService;
                 this.refundService = refundService;
+        }
+
+        @Operation(summary = "Tạo đơn đặt phòng tại quầy — Walk-in PMS-lite (Host / Manager / Lễ tân / Admin)",
+                        description = "Dùng chung khóa phòng FOR UPDATE SKIP LOCKED với luồng Online. Hỗ trợ tiền mặt (CASH — không cộng Ví) hoặc quét mã VNPay QR (VNPAY — 0% hoa hồng sàn)")
+        @PreAuthorize("hasAnyRole('ADMIN', 'HOST', 'MANAGER', 'RECEPTIONIST')")
+        @PostMapping("/walk-in")
+        public ResponseEntity<ApiResponse<WalkInBookingResponseDTO>> createWalkInBooking(
+                        @AuthenticationPrincipal CustomUserDetails staffUserDetails,
+                        @Valid @RequestBody WalkInBookingRequestDTO request,
+                        HttpServletRequest httpRequest) {
+                String clientIp = httpRequest != null && httpRequest.getHeader("X-Forwarded-For") != null
+                                ? httpRequest.getHeader("X-Forwarded-For").split(",")[0].trim()
+                                : (httpRequest != null ? httpRequest.getRemoteAddr() : "127.0.0.1");
+                WalkInBookingResponseDTO res = walkInBookingService.createWalkInBooking(
+                                staffUserDetails.getProviderId(), request, clientIp);
+                return ResponseEntity.status(HttpStatus.CREATED)
+                                .body(new ApiResponse<>(true, "Tạo đơn đặt phòng tại quầy thành công", res));
         }
 
         @Operation(summary = "Tạo đơn đặt phòng mới (Khách hàng)", description = "Khách hàng tạo đơn đặt phòng theo ngày Check-in/Check-out và thông tin liên hệ")

@@ -27,6 +27,7 @@ import com.example.hotelbooking.repository.RoomTypeRepository;
 import com.example.hotelbooking.repository.UserAuthProviderRepository;
 import com.example.hotelbooking.security.AccommodationAccessValidator;
 import com.example.hotelbooking.security.CustomUserDetails;
+import com.example.hotelbooking.util.AddressFormatUtil;
 
 import jakarta.transaction.Transactional;
 
@@ -458,6 +459,10 @@ public class RoomTypeService {
         List<String> resolvedPreviews = roomType.getImagesPreview() == null
                 ? null
                 : roomType.getImagesPreview().stream().map(this::resolveMediaUrl).toList();
+        Accommodation acc = roomType.getAccommodation();
+        String fullAddress = acc != null
+                ? AddressFormatUtil.formatFullAddress(acc.getAddress(), acc.getCity())
+                : null;
         return RoomTypeDetailDTO.builder()
                 .roomtypeId(roomType.getRoomtypeId())
                 .name(roomType.getName())
@@ -466,8 +471,8 @@ public class RoomTypeService {
                 .imagesPreview(resolvedPreviews)
                 .price(roomType.getPrice())
                 .amenities(roomType.getAmenities())
-                .location(roomType.getAccommodation().getAddress())
-                .localtion(roomType.getAccommodation().getAddress())
+                .location(fullAddress)
+                .localtion(fullAddress)
                 .bedroom(roomType.getBedroom())
                 .description(roomType.getDescription())
                 .capacity(roomType.getCapacity())
@@ -549,7 +554,9 @@ public class RoomTypeService {
                 .price(roomType.getPrice())
                 .image(resolveMediaUrl(roomType.getImage()))
                 .discount(roomType.getDiscount())
-                .address(acc != null ? acc.getAddress() : null)
+                .address(acc != null
+                        ? AddressFormatUtil.formatFullAddress(acc.getAddress(), acc.getCity())
+                        : null)
                 .accommodationId(acc != null ? acc.getAccommodationId() : null)
                 .accommodationName(acc != null ? acc.getAccommodationName() : null)
                 .status(roomType.getStatus())

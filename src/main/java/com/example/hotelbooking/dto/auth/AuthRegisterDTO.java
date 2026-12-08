@@ -38,4 +38,9 @@ public class AuthRegisterDTO {
     @Size(min = 6, max = 100, message = "Mật khẩu phải có ít nhất 6 ký tự")
     @Schema(description = "Mật khẩu đăng nhập", example = "password123")
     private String password;
+
+    @NotBlank(message = "Mã OTP xác thực không được để trống")
+    @Pattern(regexp = "^\\d{6}$", message = "Mã OTP phải gồm đúng 6 chữ số")
+    @Schema(description = "Mã xác thực OTP 6 chữ số đã gửi về email", example = "123456")
+    private String otp;
 }

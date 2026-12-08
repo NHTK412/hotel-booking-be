@@ -97,7 +97,11 @@ public class SecurityConfig {
                                 .permitAll()
                                 .requestMatchers(org.springframework.http.HttpMethod.GET,
                                                 "/payments/vnpay/ipn",
-                                                "/payments/vnpay/return")
+                                                "/payments/vnpay/return",
+                                                "/feedbacks/walk-in/verify")
+                                .permitAll()
+                                .requestMatchers(org.springframework.http.HttpMethod.POST,
+                                                "/feedbacks/walk-in")
                                 .permitAll()
                                 .requestMatchers(
                                                 "/accommodations/my",

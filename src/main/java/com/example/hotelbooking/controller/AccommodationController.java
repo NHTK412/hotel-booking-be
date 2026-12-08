@@ -43,7 +43,7 @@ public class AccommodationController {
                 this.accommodationService = accommodationService;
         }
 
-        @Operation(summary = "Lấy danh sách khách sạn (Công khai / Admin)", description = "Truy xuất danh sách khách sạn có phân trang, lọc theo loại hình, địa điểm, đánh giá sao. Chỉ Admin mới được phép truyền includeDeleted=true.")
+        @Operation(summary = "Lấy danh sách khách sạn (Công khai / Admin)", description = "Truy xuất danh sách khách sạn có phân trang, lọc theo loại hình, địa điểm (locationId hoặc province), đánh giá sao. Chỉ Admin mới được phép truyền includeDeleted=true.")
         @GetMapping
         public ResponseEntity<ApiResponse<List<AccommodationSummaryDTO>>> getAllAccommodations(
                         @AuthenticationPrincipal CustomUserDetails userDetails,
@@ -51,6 +51,7 @@ public class AccommodationController {
                         @RequestParam(defaultValue = "10") Integer size,
                         @RequestParam(required = false) AccommodationTypeEnum type,
                         @RequestParam(required = false) Long locationId,
+                        @RequestParam(required = false) String province,
                         @RequestParam(required = false) Boolean sortBy,
                         @RequestParam(required = false, defaultValue = "false") Boolean includeDeleted) {
 
@@ -61,7 +62,8 @@ public class AccommodationController {
                 }
 
                 List<AccommodationSummaryDTO> accommodationSummaryDTOs = accommodationService
-                                .getAllAccommodation(PaginationUtil.of(page, size), type, locationId, sortBy, includeDeleted);
+                                .getAllAccommodation(PaginationUtil.of(page, size), type, locationId, province, sortBy,
+                                                includeDeleted);
 
                 ApiResponse<List<AccommodationSummaryDTO>> response = new ApiResponse<>(true,
                                 "Lấy danh sách khách sạn thành công",

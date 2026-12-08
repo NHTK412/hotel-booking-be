@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.example.hotelbooking.dto.zalopay.CreateOrderRequest;
 import com.example.hotelbooking.dto.zalopay.ZaloPayResponseDTO;
+import com.example.hotelbooking.enums.BookingSourceEnum;
 import com.example.hotelbooking.enums.BookingStatusEnum;
 import com.example.hotelbooking.enums.PaymentStatusEnum;
 import com.example.hotelbooking.enums.ProviderEnum;
@@ -293,7 +294,11 @@ public class ZaloPayService {
         bookingRepository.save(booking);
 
         if (walletService != null) {
-            walletService.holdEscrowForOnlineBooking(booking, receivedAmount);
+            if (booking.getBookingSource() == BookingSourceEnum.WALK_IN) {
+                walletService.creditWalkInVnPayToAccommodationWallet(booking, receivedAmount);
+            } else {
+                walletService.holdEscrowForOnlineBooking(booking, receivedAmount);
+            }
         }
 
         eventPublisher.publishEvent(new PaymentSucceededEvent(

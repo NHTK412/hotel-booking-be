@@ -204,6 +204,50 @@ public class WalletService {
                 .build());
     }
 
+    /**
+     * Đơn đặt phòng tại quầy (Walk-in) thanh toán qua VNPay QR:
+     * Miễn 0% hoa hồng sàn và cộng thẳng 100% vào available_balance Ví Cơ sở ngay sau khi IPN xác nhận.
+     * (Đơn thanh toán tiền mặt CASH tuyệt đối không gọi hàm này).
+     */
+    @Transactional
+    public void creditWalkInVnPayToAccommodationWallet(Booking booking, BigDecimal paidAmount) {
+        if (booking == null || booking.getBookingId() == null || paidAmount == null
+                || paidAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            return;
+        }
+        if (booking.getRoom() == null || booking.getRoom().getRoomType() == null
+                || booking.getRoom().getRoomType().getAccommodation() == null) {
+            return;
+        }
+
+        String idempotencyKey = "WALKIN_VNPAY_CREDIT_BOOKING_" + booking.getBookingId();
+        if (walletTransactionRepository.existsByIdempotencyKey(idempotencyKey)) {
+            return;
+        }
+
+        Long accommodationId = booking.getRoom().getRoomType().getAccommodation().getAccommodationId();
+        BigDecimal amount = scale(paidAmount);
+
+        Wallet accWallet = getOrCreateWalletForUpdate(WalletOwnerTypeEnum.ACCOMMODATION, accommodationId);
+        BigDecimal before = scale(accWallet.getAvailableBalance());
+        BigDecimal after = before.add(amount);
+        accWallet.setAvailableBalance(after);
+        walletRepository.save(accWallet);
+
+        walletTransactionRepository.save(WalletTransaction.builder()
+                .wallet(accWallet)
+                .type(WalletTransactionTypeEnum.WALKIN_VNPAY_CREDIT)
+                .direction(WalletDirectionEnum.CREDIT)
+                .amount(amount)
+                .balanceBefore(before)
+                .balanceAfter(after)
+                .referenceType(WalletReferenceTypeEnum.BOOKING)
+                .referenceId(booking.getBookingId())
+                .idempotencyKey(idempotencyKey)
+                .description("Thu tiền tại quầy qua VNPay QR (miễn 0% hoa hồng) đơn #" + booking.getBookingId())
+                .build());
+    }
+
     @Transactional
     public void settleEscrowOnCheckout(Booking booking) {
         if (booking == null || booking.getBookingId() == null) {
