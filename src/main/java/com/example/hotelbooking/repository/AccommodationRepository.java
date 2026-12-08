@@ -67,9 +67,11 @@ public interface AccommodationRepository extends JpaRepository<Accommodation, Lo
                         FROM Accommodation a
                         WHERE (:includeDeleted = true OR a.isDeleted = false)
                         AND (:locationId IS NULL OR a.location.locationId = :locationId)
+                        AND (:province IS NULL OR LOWER(a.location.provinceName) LIKE LOWER(CONCAT('%', :province, '%')))
                         AND (:type IS NULL OR a.type = :type)
                                 """)
         Page<Accommodation> findWithFilters(Pageable pageable, @Param("locationId") Long locationId,
+                        @Param("province") String province,
                         @Param("type") AccommodationTypeEnum type, @Param("includeDeleted") Boolean includeDeleted);
 
         @Query("""
@@ -77,6 +79,7 @@ public interface AccommodationRepository extends JpaRepository<Accommodation, Lo
                         FROM Accommodation a
                         WHERE (:includeDeleted = true OR a.isDeleted = false)
                         AND (:locationId IS NULL OR a.location.locationId = :locationId)
+                        AND (:province IS NULL OR LOWER(a.location.provinceName) LIKE LOWER(CONCAT('%', :province, '%')))
                         AND (:type IS NULL OR a.type = :type)
                         ORDER BY COALESCE(
                                 (SELECT AVG(CAST(rt.star AS double))
@@ -87,6 +90,7 @@ public interface AccommodationRepository extends JpaRepository<Accommodation, Lo
                                 0.0) DESC
                                 """)
         Page<Accommodation> findWithFiltersSortedByStar(@Param("locationId") Long locationId,
+                        @Param("province") String province,
                         @Param("type") AccommodationTypeEnum type, @Param("includeDeleted") Boolean includeDeleted,
                         Pageable pageable);
 

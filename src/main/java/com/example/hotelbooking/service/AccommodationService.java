@@ -56,24 +56,32 @@ public class AccommodationService {
 
         public List<AccommodationSummaryDTO> getAllAccommodation(Pageable pageable, AccommodationTypeEnum type,
                         Long locationId, Boolean sortBy) {
-                return getAllAccommodation(pageable, type, locationId, sortBy, false);
+                return getAllAccommodation(pageable, type, locationId, null, sortBy, false);
         }
 
         public List<AccommodationSummaryDTO> getAllAccommodation(Pageable pageable, AccommodationTypeEnum type,
                         Long locationId, Boolean sortBy, Boolean includeDeleted) {
+                return getAllAccommodation(pageable, type, locationId, null, sortBy, includeDeleted);
+        }
+
+        public List<AccommodationSummaryDTO> getAllAccommodation(Pageable pageable, AccommodationTypeEnum type,
+                        Long locationId, String province, Boolean sortBy, Boolean includeDeleted) {
 
                 boolean incDel = includeDeleted != null && includeDeleted;
+                String normalizedProvince = (province != null && !province.isBlank()) ? province.trim() : null;
 
                 List<Accommodation> accommodations = (sortBy != null && sortBy)
                                 ? accommodationRepository
                                                 .findWithFiltersSortedByStar(
                                                                 locationId,
+                                                                normalizedProvince,
                                                                 type, incDel, pageable)
                                                 .getContent()
                                 : accommodationRepository
                                                 .findWithFilters(
                                                                 pageable,
                                                                 locationId,
+                                                                normalizedProvince,
                                                                 type, incDel)
                                                 .getContent();
 
