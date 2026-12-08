@@ -31,6 +31,7 @@ import com.example.hotelbooking.model.AccommodationStaff;
 import com.example.hotelbooking.enums.UserRoleEnum;
 import com.example.hotelbooking.exception.AccessDeniedException;
 import com.example.hotelbooking.security.AccommodationAccessValidator;
+import com.example.hotelbooking.util.AddressFormatUtil;
 
 import jakarta.transaction.Transactional;
 
@@ -121,7 +122,9 @@ public class AccommodationService {
                         return AccommodationSummaryDTO.builder()
                                         .accommodationId(accommodation.getAccommodationId())
                                         .accommodationName(accommodation.getAccommodationName())
-                                        .address(accommodation.getAddress())
+                                        .address(AddressFormatUtil.formatFullAddress(
+                                                        accommodation.getAddress(),
+                                                        accommodation.getCity()))
                                         .type(accommodation.getType())
                                         .image(resolveMediaUrl(accommodation.getImage()))
                                         .discountMinPricePerNight(discountMinPricePerNight == Double.MAX_VALUE ? 0.0
@@ -169,7 +172,9 @@ public class AccommodationService {
                         return AccommodationSummaryDTO.builder()
                                         .accommodationId(accommodation.getAccommodationId())
                                         .accommodationName(accommodation.getAccommodationName())
-                                        .address(accommodation.getAddress())
+                                        .address(AddressFormatUtil.formatFullAddress(
+                                                        accommodation.getAddress(),
+                                                        accommodation.getCity()))
                                         .type(accommodation.getType())
                                         .image(resolveMediaUrl(accommodation.getImage()))
                                         .averageRating(averageRating)
@@ -440,7 +445,9 @@ public class AccommodationService {
                                                 .price(room.getPrice())
                                                 .image(room.getImage())
                                                 .discount(room.getDiscount())
-                                                .address(accommodation.getAddress())
+                                                .address(AddressFormatUtil.formatFullAddress(
+                                                                accommodation.getAddress(),
+                                                                accommodation.getCity()))
                                                 .status(room.getStatus())
                                                 .isDeleted(room.getIsDeleted())
                                                 .build());
@@ -553,7 +560,9 @@ public class AccommodationService {
                 return AccommodationSummaryDTO.builder()
                                 .accommodationId(accommodation.getAccommodationId())
                                 .accommodationName(accommodation.getAccommodationName())
-                                .address(accommodation.getAddress())
+                                .address(AddressFormatUtil.formatFullAddress(
+                                                accommodation.getAddress(),
+                                                accommodation.getCity()))
                                 .type(accommodation.getType())
                                 .image(resolveMediaUrl(accommodation.getImage()))
                                 .averageRating(averageRating)
@@ -573,7 +582,9 @@ public class AccommodationService {
                 return AccommodationInfoHostDTO.builder()
                                 .accommodationId(accommodation.getAccommodationId())
                                 .accommodationName(accommodation.getAccommodationName())
-                                .address(accommodation.getAddress())
+                                .address(AddressFormatUtil.formatFullAddress(
+                                                accommodation.getAddress(),
+                                                accommodation.getCity()))
                                 .type(accommodation.getType())
                                 .staffRole(staffRole)
                                 .image(resolveMediaUrl(accommodation.getImage()))
