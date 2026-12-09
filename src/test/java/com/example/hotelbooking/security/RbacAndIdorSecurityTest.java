@@ -327,7 +327,7 @@ class RbacAndIdorSecurityTest {
     @DisplayName("Chống dò quét dữ liệu xóa mềm: Anonymous & Customer truyền includeDeleted=true hoặc isDeleted=true bị chặn 403")
     void includeDeletedAndIsDeleted_blockedForAnonymousAndCustomer() {
         assertThrows(AccessDeniedException.class,
-                () -> accommodationController.getAllAccommodations(null, 0, 10, null, null, null, true));
+                () -> accommodationController.getAllAccommodations(null, 0, 10, null, null, null, null, true));
 
         CustomUserDetails customer = CustomUserDetails.builder()
                 .userId(1L)
@@ -336,7 +336,7 @@ class RbacAndIdorSecurityTest {
                 .build();
 
         assertThrows(AccessDeniedException.class,
-                () -> accommodationController.getAllAccommodations(customer, 0, 10, null, null, null, true));
+                () -> accommodationController.getAllAccommodations(customer, 0, 10, null, null, null, null, true));
 
         when(roomTypeRepository.findById(100L)).thenReturn(Optional.of(roomType));
         assertThrows(AccessDeniedException.class,

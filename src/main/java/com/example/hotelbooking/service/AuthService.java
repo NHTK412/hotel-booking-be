@@ -34,6 +34,7 @@ import com.example.hotelbooking.security.FirebaseTokenVerifier.VerifiedOAuthIden
 import com.example.hotelbooking.security.SessionTokenManager;
 import com.example.hotelbooking.security.SessionTokenManager.RotatedSession;
 import com.example.hotelbooking.security.jwt.JwtUtil;
+import com.example.hotelbooking.util.EmailTemplateBuilder;
 import com.example.hotelbooking.storage.StorageService;
 
 import jakarta.transaction.Transactional;
@@ -187,13 +188,16 @@ public class AuthService {
 
     @Transactional
     public AuthResponseDTO register(AuthRegisterDTO registerDTO, String deviceId) {
-        if (userRepository.findByEmail(registerDTO.getEmail()).isPresent()) {
+        String normalizedEmail = registerDTO.getEmail() != null ? registerDTO.getEmail().trim() : "";
+        if (userRepository.findByEmail(normalizedEmail).isPresent()) {
             throw new ConflictException("Email is already in use");
         }
 
+        verifyAndConsumeRegisterOtp(normalizedEmail, registerDTO.getOtp());
+
         User newUser = new User();
         newUser.setName(registerDTO.getName());
-        newUser.setEmail(registerDTO.getEmail());
+        newUser.setEmail(normalizedEmail);
         newUser.setPhone(registerDTO.getPhone());
         newUser.setRole(UserRoleEnum.ROLE_CUSTOMER);
         newUser.setIsActive(true);
@@ -204,7 +208,7 @@ public class AuthService {
 
         UserAuthProvider userAuthProvider = new UserAuthProvider();
         userAuthProvider.setType(AuthProviderTypeEnum.LOCAL);
-        userAuthProvider.setProviderUserId(registerDTO.getEmail());
+        userAuthProvider.setProviderUserId(normalizedEmail);
         userAuthProvider.setPassword(passwordEncoder.encode(registerDTO.getPassword()));
         userAuthProvider.setUser(newUser);
 
@@ -213,12 +217,73 @@ public class AuthService {
         return buildAuthResponse(newUser, newUser.getEmail(), deviceId);
     }
 
+    private void verifyAndConsumeRegisterOtp(String email, String otp) {
+        if (otp == null || !otp.matches("^\\d{6}$")) {
+            throw new BadRequestException("Mã OTP xác thực phải gồm đúng 6 chữ số.");
+        }
+        String lowerEmail = email.toLowerCase();
+        String otpKey = "otp:register::" + lowerEmail;
+        String attemptsKey = "otp:register:attempts::" + lowerEmail;
+
+        String cachedOtp = redisTemplate.opsForValue().get(otpKey);
+        if (cachedOtp == null) {
+            throw new InvalidCredentialsException("Mã OTP đăng ký không tồn tại hoặc đã hết hạn. Vui lòng yêu cầu mã mới.");
+        }
+
+        if (!cachedOtp.equals(otp)) {
+            Long attempts = redisTemplate.opsForValue().increment(attemptsKey);
+            if (attempts != null && attempts == 1L) {
+                redisTemplate.expire(attemptsKey, OTP_TTL_MINUTES, TimeUnit.MINUTES);
+            }
+            if (attempts != null && attempts >= OTP_MAX_VERIFY_ATTEMPTS) {
+                redisTemplate.delete(otpKey);
+                redisTemplate.delete(attemptsKey);
+                throw new InvalidCredentialsException(
+                        "Bạn đã nhập sai mã OTP quá 5 lần. Mã hiện tại đã bị vô hiệu hóa, vui lòng yêu cầu mã mới.");
+            }
+            int remaining = OTP_MAX_VERIFY_ATTEMPTS - (attempts != null ? attempts.intValue() : 1);
+            throw new InvalidCredentialsException("Mã OTP chưa chính xác (còn " + remaining + " lần thử).");
+        }
+
+        redisTemplate.delete(otpKey);
+        redisTemplate.delete(attemptsKey);
+    }
+
     @Transactional
     public Boolean sendOtp(String email) {
+        return sendOtp(email, "RESET_PASSWORD");
+    }
+
+    @Transactional
+    public Boolean sendOtp(String email, String purpose) {
         if (email == null || email.isBlank()) {
             throw new BadRequestException("Email không được để trống");
         }
         String normalizedEmail = email.trim();
+        boolean isRegister = "REGISTER".equalsIgnoreCase(purpose);
+
+        if (isRegister) {
+            if (userRepository.findByEmail(normalizedEmail).isPresent()
+                    || userAuthProviderRepository.findByProviderUserId(normalizedEmail).isPresent()) {
+                throw new ConflictException("Email đã được đăng ký trong hệ thống.");
+            }
+            authRateLimiter.checkAndSetOtpCooldown(normalizedEmail);
+
+            String otp = String.format("%06d", secureRandom.nextInt(1_000_000));
+            String lowerEmail = normalizedEmail.toLowerCase();
+            String otpKey = "otp:register::" + lowerEmail;
+            String attemptsKey = "otp:register:attempts::" + lowerEmail;
+
+            redisTemplate.delete(attemptsKey);
+            redisTemplate.opsForValue().set(otpKey, otp, OTP_TTL_MINUTES, TimeUnit.MINUTES);
+
+            mailService.sendEmail(
+                    normalizedEmail,
+                    "Mã xác thực đăng ký tài khoản — VnTravel",
+                    EmailTemplateBuilder.buildRegisterOtpHtml(otp, (int) OTP_TTL_MINUTES));
+            return true;
+        }
+
         UserAuthProvider userAuthProvider = userAuthProviderRepository
                 .findByTypeAndProviderUserId(AuthProviderTypeEnum.LOCAL, normalizedEmail)
                 .orElseThrow(() -> new InvalidCredentialsException("Email not registered"));
@@ -235,8 +300,8 @@ public class AuthService {
 
         mailService.sendEmail(
                 normalizedEmail,
-                "Your OTP Code",
-                "Mã xác thực OTP 6 chữ số của bạn là: " + otp + " (hiệu lực trong 5 phút).");
+                "Mã xác thực khôi phục mật khẩu — VnTravel",
+                EmailTemplateBuilder.buildResetPasswordOtpHtml(otp, (int) OTP_TTL_MINUTES));
         return true;
     }
 

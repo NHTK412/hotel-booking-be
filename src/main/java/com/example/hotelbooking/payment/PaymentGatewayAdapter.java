@@ -10,7 +10,17 @@ public interface PaymentGatewayAdapter {
             String appTransId,
             String appUser,
             long amountVnd,
-            String description) {
+            String description,
+            String clientIp) {
+
+        public CreateOrderCommand(
+                Long bookingId,
+                String appTransId,
+                String appUser,
+                long amountVnd,
+                String description) {
+            this(bookingId, appTransId, appUser, amountVnd, description, "127.0.0.1");
+        }
     }
 
     ProviderEnum getProvider();

@@ -133,6 +133,7 @@ class AuthControllerIntegrationTest {
             registerDTO.setEmail("newuser@gmail.com");
             registerDTO.setPassword("Secret123!");
             registerDTO.setPhone("0912345678");
+            registerDTO.setOtp("123456");
 
             AuthResponseDTO authResponse = AuthResponseDTO.builder()
                     .userId(2L)

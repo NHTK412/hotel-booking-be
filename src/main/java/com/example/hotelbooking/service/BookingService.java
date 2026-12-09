@@ -73,6 +73,9 @@ public class BookingService {
         @org.springframework.beans.factory.annotation.Autowired(required = false)
         private AuditLogService auditLogService;
 
+        @org.springframework.beans.factory.annotation.Autowired(required = false)
+        private WalletService walletService;
+
         public BookingService(BookingRepository bookingRepository, RoomTypeRepository roomTypeRepository,
                         RoomRepository roomRepository, UserRepository userRepository,
                         UserAuthProviderRepository userAuthProviderRepository, FcmService fcmService,
@@ -359,8 +362,19 @@ public class BookingService {
                 }
 
                 BookingStatusEnum oldStatus = booking.getStatus();
+                LocalDateTime now = LocalDateTime.now(BookingPolicyConstants.SYSTEM_ZONE_ID);
+                if (status == BookingStatusEnum.CHECKED_IN && booking.getActualCheckInAt() == null) {
+                        booking.setActualCheckInAt(now);
+                }
+                if (status == BookingStatusEnum.CHECKED_OUT) {
+                        booking.setActualCheckOutAt(now);
+                }
                 booking.setStatus(status);
                 bookingRepository.save(booking);
+
+                if (status == BookingStatusEnum.CHECKED_OUT && walletService != null) {
+                        walletService.settleEscrowOnCheckout(booking);
+                }
 
                 if (auditLogService != null) {
                         Long actorId = userAuthProvider.getUser() != null ? userAuthProvider.getUser().getId() : null;
@@ -403,16 +417,7 @@ public class BookingService {
                                 pageable);
 
                 return bookingsPage.stream()
-                                .map(booking -> BookingSummaryDTO.builder()
-                                                .bookingId(booking.getBookingId())
-                                                .customerName(booking.getCustomerName())
-                                                .customerEmail(booking.getCustomerEmail())
-                                                .customerPhone(booking.getCustomerPhone())
-                                                .status(booking.getStatus().name())
-                                                .finalPrice(booking.getFinalPrice())
-                                                .checkInAt(booking.getCheckInAt())
-                                                .checkOutAt(booking.getCheckOutAt())
-                                                .build())
+                                .map(this::mapToBookingSummaryDTO)
                                 .toList();
         }
 

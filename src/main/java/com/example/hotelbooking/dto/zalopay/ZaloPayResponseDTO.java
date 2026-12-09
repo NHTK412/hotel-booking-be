@@ -41,4 +41,10 @@ public class ZaloPayResponseDTO {
     @JsonProperty("return_code")
     private Integer returnCode;
 
+    @JsonProperty("payment_url")
+    private String paymentUrl;
+
+    @JsonProperty("provider")
+    private String provider;
+
 }

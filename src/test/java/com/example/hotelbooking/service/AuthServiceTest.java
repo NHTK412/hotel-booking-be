@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -113,15 +114,18 @@ class AuthServiceTest {
     class RegisterTests {
 
         @Test
-        @DisplayName("Đăng ký thành công: Tạo User, mã hóa mật khẩu, cấp phát multi-device tokens")
+        @DisplayName("Đăng ký thành công khi OTP hợp lệ: Xác thực & tiêu thụ OTP Redis, tạo User, cấp phát multi-device tokens")
         void testRegister_Success() {
             AuthRegisterDTO registerDTO = new AuthRegisterDTO();
             registerDTO.setName("Nguyen Van B");
             registerDTO.setEmail("newuser@gmail.com");
             registerDTO.setPassword("Secret123!");
             registerDTO.setPhone("0987654321");
+            registerDTO.setOtp("654321");
 
             when(userRepository.findByEmail("newuser@gmail.com")).thenReturn(Optional.empty());
+            when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+            when(valueOperations.get("otp:register::newuser@gmail.com")).thenReturn("654321");
             when(jwtUtil.generateToken(eq("newuser@gmail.com"), eq(UserRoleEnum.ROLE_CUSTOMER), any(), eq("default")))
                     .thenReturn("mock-access-token");
             when(jwtUtil.getExpirationMs()).thenReturn(900000L);
@@ -133,8 +137,54 @@ class AuthServiceTest {
             assertEquals("mock-access-token", response.getAccessToken());
             assertEquals("mock-rt", response.getRefreshToken());
             assertEquals("newuser@gmail.com", response.getEmail());
+            verify(redisTemplate).delete("otp:register::newuser@gmail.com");
             verify(userRepository).save(any(User.class));
             verify(userAuthProviderRepository).save(any(UserAuthProvider.class));
+        }
+
+        @Test
+        @DisplayName("Đăng ký thất bại khi OTP đăng ký sai hoặc hết hạn: không tạo User trong DB")
+        void testRegister_InvalidOtp_ThrowsInvalidCredentials() {
+            AuthRegisterDTO registerDTO = new AuthRegisterDTO();
+            registerDTO.setName("Nguyen Van B");
+            registerDTO.setEmail("newuser@gmail.com");
+            registerDTO.setPassword("Secret123!");
+            registerDTO.setPhone("0987654321");
+            registerDTO.setOtp("000000");
+
+            when(userRepository.findByEmail("newuser@gmail.com")).thenReturn(Optional.empty());
+            when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+            when(valueOperations.get("otp:register::newuser@gmail.com")).thenReturn("654321");
+            when(valueOperations.increment("otp:register:attempts::newuser@gmail.com")).thenReturn(1L);
+
+            assertThrows(InvalidCredentialsException.class, () -> authService.register(registerDTO));
+            verify(userRepository, never()).save(any(User.class));
+        }
+
+        @Test
+        @DisplayName("Gửi OTP đăng ký (purpose=REGISTER): Gửi Email HTML chứa mã 6 số khi email chưa tồn tại")
+        void testSendRegisterOtp_SendsHtmlEmail() {
+            when(userRepository.findByEmail("fresh@gmail.com")).thenReturn(Optional.empty());
+            when(userAuthProviderRepository.findByProviderUserId("fresh@gmail.com")).thenReturn(Optional.empty());
+            when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+
+            Boolean sent = authService.sendOtp("fresh@gmail.com", "REGISTER");
+
+            assertEquals(true, sent);
+            verify(valueOperations).set(eq("otp:register::fresh@gmail.com"), anyString(), eq(5L), any());
+            verify(mailService).sendEmail(
+                    eq("fresh@gmail.com"),
+                    eq("Mã xác thực đăng ký tài khoản — VnTravel"),
+                    org.mockito.ArgumentMatchers.argThat(html -> html != null && html.contains("<!DOCTYPE html>")));
+        }
+
+        @Test
+        @DisplayName("Gửi OTP đăng ký thất bại khi email đã tồn tại trong hệ thống (ConflictException)")
+        void testSendRegisterOtp_DuplicateEmail_ThrowsConflict() {
+            when(userRepository.findByEmail("customer@gmail.com")).thenReturn(Optional.of(mockUser));
+
+            assertThrows(ConflictException.class, () -> authService.sendOtp("customer@gmail.com", "REGISTER"));
+            verify(mailService, never()).sendEmail(anyString(), anyString(), anyString());
         }
 
         @Test
@@ -142,6 +192,7 @@ class AuthServiceTest {
         void testRegister_DuplicateEmail_ThrowsConflictException() {
             AuthRegisterDTO registerDTO = new AuthRegisterDTO();
             registerDTO.setEmail("customer@gmail.com");
+            registerDTO.setOtp("123456");
 
             when(userRepository.findByEmail("customer@gmail.com")).thenReturn(Optional.of(mockUser));
 

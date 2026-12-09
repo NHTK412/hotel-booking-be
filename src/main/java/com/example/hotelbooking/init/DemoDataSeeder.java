@@ -17,12 +17,14 @@ import com.example.hotelbooking.enums.AccommodationTypeEnum;
 import com.example.hotelbooking.enums.AmenityEnum;
 import com.example.hotelbooking.enums.ApprovalStatusEnum;
 import com.example.hotelbooking.enums.AuthProviderTypeEnum;
+import com.example.hotelbooking.enums.BookingStatusEnum;
 import com.example.hotelbooking.enums.StatusEnum;
 import com.example.hotelbooking.enums.UserRoleEnum;
 import com.example.hotelbooking.enums.VoucherDiscountTypeEnum;
 import com.example.hotelbooking.enums.VoucherScopeEnum;
 import com.example.hotelbooking.model.Accommodation;
 import com.example.hotelbooking.model.AccommodationStaff;
+import com.example.hotelbooking.model.Booking;
 import com.example.hotelbooking.model.Location;
 import com.example.hotelbooking.model.Room;
 import com.example.hotelbooking.model.RoomType;
@@ -31,6 +33,7 @@ import com.example.hotelbooking.model.UserAuthProvider;
 import com.example.hotelbooking.model.Voucher;
 import com.example.hotelbooking.repository.AccommodationRepository;
 import com.example.hotelbooking.repository.AccommodationStaffRepository;
+import com.example.hotelbooking.repository.BookingRepository;
 import com.example.hotelbooking.repository.LocationRepository;
 import com.example.hotelbooking.repository.RoomRepository;
 import com.example.hotelbooking.repository.RoomTypeRepository;
@@ -60,6 +63,7 @@ public class DemoDataSeeder implements ApplicationRunner {
     private final RoomTypeRepository roomTypeRepository;
     private final RoomRepository roomRepository;
     private final VoucherRepository voucherRepository;
+    private final BookingRepository bookingRepository;
     private final PasswordEncoder passwordEncoder;
 
     @Value("${app.mock-data.password:Demo@123456}")
@@ -68,11 +72,20 @@ public class DemoDataSeeder implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        if (accommodationRepository.count() > 0) {
-            log.info("[DemoDataSeeder] Bảng accommodations đã có dữ liệu — bỏ qua nạp mock data để tránh trùng lặp.");
-            return;
+        if (accommodationRepository.count() == 0) {
+            seedAccommodationsAndCatalog();
+        } else {
+            log.info("[DemoDataSeeder] Bảng accommodations đã có dữ liệu — bỏ qua nạp khách sạn/phòng.");
         }
 
+        if (bookingRepository.count() == 0) {
+            seedDemoBookings();
+        } else {
+            log.info("[DemoDataSeeder] Bảng bookings đã có dữ liệu — bỏ qua nạp đơn đặt phòng mẫu.");
+        }
+    }
+
+    private void seedAccommodationsAndCatalog() {
         log.info("[DemoDataSeeder] MOCK_DATA=true và DB đang trống — bắt đầu nạp dữ liệu demo...");
 
         // 1. Tạo hoặc lấy tài khoản Host / Staff / Customer
@@ -97,13 +110,13 @@ public class DemoDataSeeder implements ApplicationRunner {
                 "0912777888",
                 UserRoleEnum.ROLE_CUSTOMER);
 
-        // 2. Tạo 3 địa điểm GPS
-        Location locDaNang = saveLocation("Thành phố Đà Nẵng", "Quận Sơn Trà",
-                "da nang son tra thanh pho da nang quan son tra", 16.0398, 108.2512, "w6um9v8");
-        Location locDaLat = saveLocation("Tỉnh Lâm Đồng", "Thành phố Đà Lạt",
-                "lam dong da lat tinh lam dong thanh pho da lat", 11.9365, 108.4583, "w3u6h3r");
-        Location locHcm = saveLocation("Thành phố Hồ Chí Minh", "Quận 1",
-                "ho chi minh hcm sai gon quan 1 thanh pho ho chi minh", 10.7769, 106.7034, "w3gv51k");
+        // 2. Lấy hoặc tạo 3 địa điểm GPS chuẩn sau sáp nhập (ưu tiên tái sử dụng dữ liệu Flyway V12)
+        Location locDaNang = getOrCreateLocation("Thành phố Đà Nẵng", "Phường Sơn Trà",
+                "Phường Sơn Trà, Thành phố Đà Nẵng | phuong son tra thanh pho da nang", 16.117165, 108.276061, "w6ugxyh1r16f");
+        Location locDaLat = getOrCreateLocation("Tỉnh Lâm Đồng", "Phường Xuân Hương - Đà Lạt",
+                "Phường Xuân Hương - Đà Lạt, Tỉnh Lâm Đồng | phuong xuan huong - da lat tinh lam dong", 11.905330, 108.444875, "w6j5exr1sdre");
+        Location locHcm = getOrCreateLocation("Thành phố Hồ Chí Minh", "Phường Sài Gòn",
+                "Phường Sài Gòn, Thành phố Hồ Chí Minh | phuong sai gon thanh pho ho chi minh", 10.779980, 106.705118, "w3gvk4kmcmyv");
 
         // 3. Tạo 3 Khách sạn / Khu nghỉ dưỡng
         String imgDaNang = "https://images.unsplash.com/photo-1549294413-26f195200c16?fm=jpg&q=80&w=1200&auto=format&fit=crop";
@@ -113,19 +126,19 @@ public class DemoDataSeeder implements ApplicationRunner {
         Accommodation accDaNang = saveAccommodation(
                 "Furama Oceanfront Resort Đà Nẵng",
                 "Khu nghỉ dưỡng 5 sao ven biển Mỹ Khê với hồ bơi vô cực hướng biển, spa cao cấp và hệ thống biệt thự riêng tư chuẩn quốc tế.",
-                "105 Võ Nguyên Giáp, Khuê Mỹ", "Quận Sơn Trà", "Thành phố Đà Nẵng",
+                "105 Võ Nguyên Giáp", "Phường Sơn Trà", "Thành phố Đà Nẵng",
                 16.0398, 108.2512, imgDaNang, AccommodationTypeEnum.RESORT, "w6um9v8", locDaNang);
 
         Accommodation accDaLat = saveAccommodation(
                 "Dalat Pine Hills Boutique Hotel",
                 "Khách sạn boutique giữa đồi thông thơ mộng Đà Lạt, ban công săn mây buổi sáng, cách Hồ Xuân Hương chỉ 5 phút di chuyển.",
-                "28 Trần Hưng Đạo, Phường 10", "Thành phố Đà Lạt", "Tỉnh Lâm Đồng",
+                "28 Trần Hưng Đạo", "Phường Xuân Hương - Đà Lạt", "Tỉnh Lâm Đồng",
                 11.9365, 108.4583, imgDaLat, AccommodationTypeEnum.HOTEL, "w3u6h3r", locDaLat);
 
         Accommodation accHcm = saveAccommodation(
                 "Saigon Skyview Luxury Hotel",
-                "Khách sạn hạng sang ngay trung tâm Quận 1 với tầm nhìn toàn cảnh sông Sài Gòn, phòng gym 24/7 và nhà hàng rooftop.",
-                "88 Đồng Khởi, Bến Nghé", "Quận 1", "Thành phố Hồ Chí Minh",
+                "Khách sạn hạng sang ngay trung tâm Sài Gòn với tầm nhìn toàn cảnh sông Sài Gòn, phòng gym 24/7 và nhà hàng rooftop.",
+                "88 Đồng Khởi", "Phường Sài Gòn", "Thành phố Hồ Chí Minh",
                 10.7769, 106.7034, imgHcm, AccommodationTypeEnum.HOTEL, "w3gv51k", locHcm);
 
         // 4. Gán Host (Manager) & Staff (Receptionist) — Đơn vị 1 (Đà Nẵng) có đủ cả Host & Staff
@@ -224,6 +237,63 @@ public class DemoDataSeeder implements ApplicationRunner {
         log.info("[DemoDataSeeder] Hoàn tất nạp mock data: 3 khách sạn, 4 tài khoản, 6 hạng phòng, 18 phòng, 2 voucher.");
     }
 
+    private void seedDemoBookings() {
+        List<Room> rooms = roomRepository.findAll();
+        if (rooms.isEmpty()) {
+            return;
+        }
+        User customer = getOrCreateUser(
+                "customer.demo@hotelbooking.local",
+                "Phạm Anh Thư (Khách Hàng Demo)",
+                "0912777888",
+                UserRoleEnum.ROLE_CUSTOMER);
+
+        int year = LocalDateTime.now().getYear();
+        Object[][] specs = {
+                { 1, 10, 2, 4410000.0, BookingStatusEnum.CHECKED_OUT, "Nguyễn Văn An", "0901111222" },
+                { 2, 14, 3, 7350000.0, BookingStatusEnum.CHECKED_OUT, "Trần Thị Bình", "0902222333" },
+                { 3, 20, 2, 9860000.0, BookingStatusEnum.CHECKED_OUT, "Lê Quốc Cường", "0903333444" },
+                { 4, 8,  2, 2250000.0, BookingStatusEnum.CANCELED,    "Phạm Minh Đức", "0904444555" },
+                { 5, 18, 2, 3990000.0, BookingStatusEnum.CHECKED_OUT, "Hoàng Mai Linh", "0905555666" },
+                { 6, 12, 3, 5550000.0, BookingStatusEnum.CHECKED_OUT, "Vũ Gia Huy", "0906666777" },
+                { 7, 22, 2, 7392000.0, BookingStatusEnum.CHECKED_OUT, "Đặng Khánh Vy", "0907777888" },
+                { 9, 15, 2, 4930000.0, BookingStatusEnum.CONFIRMED,   "Bùi Thanh Tùng", "0908888999" },
+                { 11, 5, 2, 3700000.0, BookingStatusEnum.CHECKED_IN,  "Phạm Anh Thư", "0912777888" },
+                { 12, 6, 2, 2205000.0, BookingStatusEnum.WAITING_FOR_PAYMENT, "Ngô Hải Đăng", "0919999000" }
+        };
+
+        for (int i = 0; i < specs.length; i++) {
+            Object[] s = specs[i];
+            int month = (int) s[0];
+            int day = (int) s[1];
+            int nights = (int) s[2];
+            double finalPrice = (double) s[3];
+            BookingStatusEnum status = (BookingStatusEnum) s[4];
+
+            Room room = rooms.get(i % rooms.size());
+            LocalDateTime checkIn = LocalDateTime.of(year, month, day, 14, 0);
+            LocalDateTime checkOut = checkIn.plusDays(nights).withHour(12).withMinute(0);
+
+            Booking booking = new Booking();
+            booking.setUser(customer);
+            booking.setRoom(room);
+            booking.setCheckInAt(checkIn);
+            booking.setCheckOutAt(checkOut);
+            booking.setOriginalPrice(finalPrice);
+            booking.setDiscountedPrice(finalPrice);
+            booking.setFinalPrice(finalPrice);
+            booking.setStatus(status);
+            booking.setCustomerName((String) s[5]);
+            booking.setCustomerPhone((String) s[6]);
+            booking.setCustomerEmail(customer.getEmail());
+            if (status == BookingStatusEnum.WAITING_FOR_PAYMENT) {
+                booking.setExpiredAt(LocalDateTime.now().plusMinutes(15));
+            }
+            bookingRepository.save(booking);
+        }
+        log.info("[DemoDataSeeder] Hoàn tất nạp {} đơn đặt phòng mẫu cho năm {}.", specs.length, year);
+    }
+
     private User getOrCreateUser(String email, String name, String phone, UserRoleEnum role) {
         return userRepository.findByEmail(email).orElseGet(() -> {
             User user = new User();
@@ -246,16 +316,19 @@ public class DemoDataSeeder implements ApplicationRunner {
         });
     }
 
-    private Location saveLocation(String province, String district, String searchVector,
+    private Location getOrCreateLocation(String province, String district, String searchVector,
             double lat, double lng, String geoHash) {
-        Location loc = new Location();
-        loc.setProvinceName(province);
-        loc.setDistrictName(district);
-        loc.setSearchVector(searchVector);
-        loc.setLatitude(lat);
-        loc.setLongitude(lng);
-        loc.setGeoHash(geoHash);
-        return locationRepository.save(loc);
+        return locationRepository.findFirstByProvinceNameIgnoreCaseAndDistrictNameIgnoreCase(province, district)
+                .orElseGet(() -> {
+                    Location loc = new Location();
+                    loc.setProvinceName(province);
+                    loc.setDistrictName(district);
+                    loc.setSearchVector(searchVector);
+                    loc.setLatitude(lat);
+                    loc.setLongitude(lng);
+                    loc.setGeoHash(geoHash);
+                    return locationRepository.save(loc);
+                });
     }
 
     private Accommodation saveAccommodation(String name, String desc, String address, String district, String city,

@@ -50,5 +50,9 @@ public interface VoucherRepository extends JpaRepository<Voucher, Long> {
 
     Page<Voucher> findByIsDeletedFalse(Pageable pageable);
 
+    Page<Voucher> findByIsDeleted(Boolean isDeleted, Pageable pageable);
+
     Page<Voucher> findByAccommodation_AccommodationIdAndIsDeletedFalse(Long accommodationId, Pageable pageable);
+
+    Page<Voucher> findByAccommodation_AccommodationIdAndIsDeleted(Long accommodationId, Boolean isDeleted, Pageable pageable);
 }

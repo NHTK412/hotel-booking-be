@@ -19,9 +19,10 @@ import com.example.hotelbooking.util.ApiResponse;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
-@Tag(name = "10. Cổng Thanh Toán (Payments & ZaloPay)", description = "Các API tạo đơn hàng thanh toán theo Payment Strategy Pattern và tiếp nhận Webhook Callback IPN Idempotent")
+@Tag(name = "10. Cổng Thanh Toán (Payments & VNPay)", description = "Các API tạo đơn hàng thanh toán theo Payment Strategy Pattern (mặc định VNPay) và tiếp nhận Webhook Callback")
 @RestController
 public class ZaloPayController {
 
@@ -31,21 +32,28 @@ public class ZaloPayController {
         this.zaloPayService = zaloPayService;
     }
 
-    @Operation(summary = "Tạo đơn hàng thanh toán (Khách hàng)", description = "Khởi tạo giao dịch thanh toán hỗ trợ Idempotency Key và trả về đường link/QR mở cổng thanh toán")
+    @Operation(summary = "Tạo đơn hàng thanh toán (Khách hàng)", description = "Khởi tạo giao dịch thanh toán (mặc định VNPay), hỗ trợ Idempotency Key và trả về đường link mở cổng thanh toán")
     @PreAuthorize("hasRole('CUSTOMER')")
     @PostMapping({"/zalopay/create-order", "/payments/create-order"})
     public ResponseEntity<ApiResponse<ZaloPayResponseDTO>> createOrder(
             @AuthenticationPrincipal CustomUserDetails userDetails,
-            @Valid @RequestBody CreateOrderRequest req) throws Exception {
+            @Valid @RequestBody CreateOrderRequest req,
+            HttpServletRequest httpRequest) throws Exception {
 
         if (userDetails == null) {
             throw new AccessDeniedException("Yêu cầu đăng nhập hợp lệ.");
         }
-        ZaloPayResponseDTO res = zaloPayService.createOrder(userDetails.getUserId(), userDetails.getUsername(), req);
+        String clientIp = resolveClientIp(httpRequest);
+        ZaloPayResponseDTO res = zaloPayService.createOrder(
+                userDetails.getUserId(), userDetails.getUsername(), req, clientIp);
         return ResponseEntity.ok(new ApiResponse<>(true, "Tạo đơn hàng thanh toán thành công", res));
     }
 
-    @Operation(summary = "Tiếp nhận Webhook Callback từ ZaloPay (Công khai / Server-to-Server)", description = "Endpoint tiếp nhận IPN, xác thực chữ ký MAC, đối chiếu số tiền, xử lý Idempotent & bảo vệ Late Webhook")
+    /**
+     * @deprecated ZaloPay Sandbox đã hết hạn; sử dụng {@code GET /payments/vnpay/ipn} cho VNPay.
+     */
+    @Deprecated
+    @Operation(summary = "[Deprecated] Tiếp nhận Webhook Callback từ ZaloPay (Công khai / Server-to-Server)", description = "Giữ lại cho dữ liệu lịch sử; luồng mới sử dụng GET /payments/vnpay/ipn")
     @PostMapping({"/zalopay/callback", "/payments/zalopay/callback"})
     public String callback(@RequestBody Map<String, Object> cbdata) throws Exception {
         String dataStr = (String) cbdata.get("data");
@@ -53,5 +61,16 @@ public class ZaloPayController {
 
         JSONObject result = zaloPayService.handleCallback(dataStr, reqMac);
         return result.toString();
+    }
+
+    private String resolveClientIp(HttpServletRequest request) {
+        if (request == null) {
+            return "127.0.0.1";
+        }
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded != null && !forwarded.isBlank()) {
+            return forwarded.split(",")[0].trim();
+        }
+        return request.getRemoteAddr();
     }
 }

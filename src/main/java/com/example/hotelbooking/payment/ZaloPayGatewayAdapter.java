@@ -21,6 +21,10 @@ import com.example.hotelbooking.event.PaymentGatewayUnavailableEvent;
 import com.example.hotelbooking.exception.ServiceUnavailableException;
 import com.example.hotelbooking.util.crypto.HMACUtil;
 
+/**
+ * @deprecated ZaloPay Sandbox đã hết hạn; hệ thống chuyển sang {@link VnPayGatewayAdapter} từ Sprint 6 (HBV2-39).
+ */
+@Deprecated
 @Component
 public class ZaloPayGatewayAdapter implements PaymentGatewayAdapter {
 

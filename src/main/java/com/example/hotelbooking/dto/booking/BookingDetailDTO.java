@@ -44,4 +44,8 @@ public class BookingDetailDTO {
     // Thông tin đánh giá (nếu có)
     private Long reviewId;
 
+    // Nguồn đặt phòng (ONLINE / WALK_IN) & phương thức thanh toán
+    private String bookingSource;
+    private String paymentProvider;
+
 }

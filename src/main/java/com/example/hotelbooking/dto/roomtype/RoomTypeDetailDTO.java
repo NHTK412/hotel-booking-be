@@ -14,6 +14,7 @@ import lombok.Setter;
 @Builder
 public class RoomTypeDetailDTO {
     private Long roomtypeId;
+    private Long accommodationId;
     private String name;
     private Integer star;
     private Double price;
