@@ -2,7 +2,7 @@ name: Build & Push Backend to GHCR
 
 on:
   push:
-    branches: ["develop"]
+    branches: ["master"]
   workflow_dispatch:
 
 env:
