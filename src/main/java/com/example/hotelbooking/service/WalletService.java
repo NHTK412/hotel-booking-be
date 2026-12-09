@@ -2,9 +2,13 @@ package com.example.hotelbooking.service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.security.SecureRandom;
+import java.text.NumberFormat;
 import java.time.LocalDateTime;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -20,6 +25,8 @@ import com.example.hotelbooking.config.MinioProperties;
 import com.example.hotelbooking.dto.common.PagedResponse;
 import com.example.hotelbooking.dto.wallet.CommissionSettingDTO;
 import com.example.hotelbooking.dto.wallet.CreateWithdrawalRequestDTO;
+import com.example.hotelbooking.dto.wallet.SendWithdrawalOtpRequestDTO;
+import com.example.hotelbooking.dto.wallet.SendWithdrawalOtpResponseDTO;
 import com.example.hotelbooking.dto.wallet.WalletDTO;
 import com.example.hotelbooking.dto.wallet.WalletTransactionDTO;
 import com.example.hotelbooking.dto.wallet.WithdrawalRequestDTO;
@@ -58,6 +65,7 @@ import com.example.hotelbooking.repository.WithdrawalRequestRepository;
 import com.example.hotelbooking.security.AccommodationAccessValidator;
 import com.example.hotelbooking.storage.StorageService;
 import com.example.hotelbooking.util.BookingPolicyConstants;
+import com.example.hotelbooking.util.EmailTemplateBuilder;
 
 import lombok.RequiredArgsConstructor;
 
@@ -76,6 +84,10 @@ public class WalletService {
     public static final BigDecimal MIN_CUSTOMER_WITHDRAWAL = new BigDecimal("50000.00");
     public static final BigDecimal MIN_ACCOMMODATION_WITHDRAWAL = new BigDecimal("100000.00");
     public static final long PLATFORM_OWNER_ID = 0L;
+    private static final long WITHDRAWAL_OTP_TTL_MINUTES = 5L;
+    private static final long WITHDRAWAL_OTP_COOLDOWN_SECONDS = 60L;
+    private static final long WITHDRAWAL_OTP_MAX_ATTEMPTS = 5L;
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final WalletRepository walletRepository;
     private final WalletTransactionRepository walletTransactionRepository;
@@ -96,6 +108,12 @@ public class WalletService {
 
     @Autowired(required = false)
     private MinioProperties minioProperties;
+
+    @Autowired(required = false)
+    private StringRedisTemplate redisTemplate;
+
+    @Autowired(required = false)
+    private MailService mailService;
 
     // =========================================================================
     // 1. CẤU HÌNH HOA HỒNG SÀN ĐỘNG (ADMIN)
@@ -601,6 +619,138 @@ public class WalletService {
         return executeCreateWithdrawal(WalletOwnerTypeEnum.CUSTOMER, user.getId(), user.getId(), req, amount);
     }
 
+    /**
+     * Gửi mã OTP 6 chữ số tới email chính chủ của tài khoản đang đăng nhập để xác nhận yêu cầu rút tiền.
+     *
+     * @param providerId định danh xác thực của người dùng hiện tại
+     * @param req        ngữ cảnh giao dịch rút tiền (số tiền, ngân hàng, số tài khoản) để hiển thị trong email
+     * @return thông tin email đã che và thời gian hiệu lực/chờ gửi lại của mã OTP
+     */
+    public SendWithdrawalOtpResponseDTO sendWithdrawalOtp(String providerId, SendWithdrawalOtpRequestDTO req) {
+        UserAuthProvider auth = resolveAuth(providerId);
+        User user = auth.getUser();
+        String email = resolveUserEmail(user, auth);
+        if (email == null || email.isBlank()) {
+            throw new BadRequestException("Tài khoản chưa có địa chỉ email để nhận mã OTP xác nhận rút tiền.");
+        }
+
+        String otpKey = "otp:withdrawal::" + user.getId();
+        String attemptsKey = "otp:withdrawal:attempts::" + user.getId();
+        String cooldownKey = "otp:withdrawal:cooldown::" + user.getId();
+
+        if (redisTemplate != null) {
+            Boolean inCooldown = redisTemplate.hasKey(cooldownKey);
+            if (Boolean.TRUE.equals(inCooldown)) {
+                Long remaining = redisTemplate.getExpire(cooldownKey, TimeUnit.SECONDS);
+                long waitSeconds = (remaining != null && remaining > 0) ? remaining : WITHDRAWAL_OTP_COOLDOWN_SECONDS;
+                throw new BadRequestException("Vui lòng đợi " + waitSeconds + " giây trước khi yêu cầu gửi lại mã OTP.");
+            }
+        }
+
+        String otp = String.format("%06d", SECURE_RANDOM.nextInt(1_000_000));
+
+        if (redisTemplate != null) {
+            redisTemplate.delete(attemptsKey);
+            redisTemplate.opsForValue().set(otpKey, otp, WITHDRAWAL_OTP_TTL_MINUTES, TimeUnit.MINUTES);
+            redisTemplate.opsForValue().set(cooldownKey, "1", WITHDRAWAL_OTP_COOLDOWN_SECONDS, TimeUnit.SECONDS);
+        }
+
+        String amountFormatted = null;
+        if (req != null && req.getAmount() != null && req.getAmount().compareTo(BigDecimal.ZERO) > 0) {
+            NumberFormat nf = NumberFormat.getNumberInstance(Locale.of("vi", "VN"));
+            nf.setMaximumFractionDigits(0);
+            amountFormatted = nf.format(req.getAmount()) + " ₫";
+        }
+        String bankName = req != null ? req.getBankName() : null;
+        String maskedAccount = req != null ? maskBankAccount(req.getBankAccountNumber()) : null;
+        String holderName = req != null ? req.getBankAccountName() : null;
+
+        if (mailService != null) {
+            String html = EmailTemplateBuilder.buildWithdrawalOtpHtml(
+                    otp,
+                    (int) WITHDRAWAL_OTP_TTL_MINUTES,
+                    amountFormatted,
+                    bankName,
+                    maskedAccount,
+                    holderName);
+            mailService.sendHtmlEmail(email, "VnTravel - Mã OTP xác nhận yêu cầu rút tiền", html);
+        } else {
+            log.warn("MailService không khả dụng, bỏ qua gửi email OTP rút tiền cho userId={}", user.getId());
+        }
+
+        return SendWithdrawalOtpResponseDTO.builder()
+                .maskedEmail(maskEmail(email))
+                .ttlSeconds(WITHDRAWAL_OTP_TTL_MINUTES * 60L)
+                .cooldownSeconds(WITHDRAWAL_OTP_COOLDOWN_SECONDS)
+                .build();
+    }
+
+    private void verifyAndConsumeWithdrawalOtp(Long userId, String otp) {
+        if (redisTemplate == null) {
+            return;
+        }
+        if (otp == null || !otp.trim().matches("^\\d{6}$")) {
+            throw new BadRequestException("Vui lòng nhập mã OTP xác nhận gồm 6 chữ số.");
+        }
+        String otpKey = "otp:withdrawal::" + userId;
+        String attemptsKey = "otp:withdrawal:attempts::" + userId;
+
+        String cachedOtp = redisTemplate.opsForValue().get(otpKey);
+        if (cachedOtp == null) {
+            throw new BadRequestException("Mã OTP đã hết hạn hoặc chưa được gửi. Vui lòng yêu cầu gửi lại mã mới.");
+        }
+
+        if (!cachedOtp.equals(otp.trim())) {
+            Long attempts = redisTemplate.opsForValue().increment(attemptsKey);
+            if (attempts != null && attempts == 1L) {
+                redisTemplate.expire(attemptsKey, WITHDRAWAL_OTP_TTL_MINUTES, TimeUnit.MINUTES);
+            }
+            if (attempts != null && attempts >= WITHDRAWAL_OTP_MAX_ATTEMPTS) {
+                redisTemplate.delete(otpKey);
+                redisTemplate.delete(attemptsKey);
+                throw new BadRequestException("Bạn đã nhập sai mã OTP quá 5 lần. Vui lòng yêu cầu gửi lại mã mới.");
+            }
+            throw new BadRequestException("Mã OTP không chính xác. Vui lòng kiểm tra lại.");
+        }
+
+        redisTemplate.delete(otpKey);
+        redisTemplate.delete(attemptsKey);
+    }
+
+    private String resolveUserEmail(User user, UserAuthProvider auth) {
+        if (user != null && user.getEmail() != null && !user.getEmail().isBlank()) {
+            return user.getEmail().trim();
+        }
+        if (auth != null && auth.getProviderUserId() != null && auth.getProviderUserId().contains("@")) {
+            return auth.getProviderUserId().trim();
+        }
+        return null;
+    }
+
+    private String maskEmail(String email) {
+        if (email == null || !email.contains("@")) {
+            return "***";
+        }
+        String[] parts = email.split("@", 2);
+        String local = parts[0];
+        String domain = parts[1];
+        if (local.length() <= 2) {
+            return local.charAt(0) + "***@" + domain;
+        }
+        return local.substring(0, 2) + "***" + local.charAt(local.length() - 1) + "@" + domain;
+    }
+
+    private String maskBankAccount(String accountNumber) {
+        if (accountNumber == null || accountNumber.isBlank()) {
+            return null;
+        }
+        String clean = accountNumber.trim();
+        if (clean.length() <= 4) {
+            return "****" + clean;
+        }
+        return "****" + clean.substring(clean.length() - 4);
+    }
+
     @Transactional
     public WithdrawalRequestDTO createAccommodationWithdrawal(
             String providerId, Long accommodationId, CreateWithdrawalRequestDTO req) {
@@ -619,6 +769,9 @@ public class WalletService {
         if (amount.compareTo(MIN_ACCOMMODATION_WITHDRAWAL) < 0) {
             throw new BadRequestException("Số tiền rút tối thiểu đối với cơ sở lưu trú là 100.000 VNĐ.");
         }
+
+        verifyAndConsumeWithdrawalOtp(user.getId(), req.getOtp());
+
         return executeCreateWithdrawal(WalletOwnerTypeEnum.ACCOMMODATION, accommodationId, user.getId(), req, amount);
     }
 

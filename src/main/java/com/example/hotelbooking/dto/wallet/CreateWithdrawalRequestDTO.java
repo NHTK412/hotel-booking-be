@@ -26,4 +26,8 @@ public class CreateWithdrawalRequestDTO {
     @NotBlank(message = "Tên chủ tài khoản không được để trống")
     @Size(max = 150, message = "Tên chủ tài khoản tối đa 150 ký tự")
     private String bankAccountName;
+
+    /** Mã OTP 6 chữ số xác thực rút tiền qua email (bắt buộc cho yêu cầu rút tiền ví cơ sở). */
+    @Size(max = 10, message = "Mã OTP không hợp lệ")
+    private String otp;
 }
