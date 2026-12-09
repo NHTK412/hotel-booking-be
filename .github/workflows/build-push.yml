@@ -7,7 +7,7 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository_owner }}/hotel-booking-be
+  IMAGE_NAME: nhtk412/hotel-booking-be
 
 jobs:
   build-and-push:
