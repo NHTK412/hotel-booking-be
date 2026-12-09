@@ -1,281 +1,213 @@
-# Hotel Booking Backend API (Enterprise Grade)
+# Hotel Booking — Backend API
 
-[![Java Version](https://img.shields.io/badge/Java-21-orange.svg?logo=openjdk)](https://openjdk.org/)
-[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5-brightgreen.svg?logo=springboot)](https://spring.io/projects/spring-boot)
-[![Spring Security](https://img.shields.io/badge/Spring%20Security-6.x-green.svg?logo=springsecurity)](https://spring.io/projects/spring-security)
-[![Database](https://img.shields.io/badge/MySQL-8.0-blue.svg?logo=mysql)](https://www.mysql.com/)
-[![Cache](https://img.shields.io/badge/Redis-7%20Alpine-red.svg?logo=redis)](https://redis.io/)
-[![Swagger](https://img.shields.io/badge/OpenAPI-3.0%20Swagger-85EA2D.svg?logo=swagger)](http://localhost:8080/api/swagger-ui.html)
-[![Docker](https://img.shields.io/badge/Docker-Multi--stage%20Compose-2496ED.svg?logo=docker)](https://www.docker.com/)
-[![Build & Tests](https://img.shields.io/badge/Tests-57%2F57%20PASSED%20(100%25)-success.svg)](https://github.com/NHTK412/hotel-booking-be)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Java](https://img.shields.io/badge/Java-21-orange.svg?logo=openjdk&logoColor=white)](https://openjdk.org/)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.0-6DB33F.svg?logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
+[![MySQL](https://img.shields.io/badge/MySQL-8.0%20%2B%20Flyway-4479A1.svg?logo=mysql&logoColor=white)](https://www.mysql.com/)
+[![Redis](https://img.shields.io/badge/Redis-7-DC382D.svg?logo=redis&logoColor=white)](https://redis.io/)
+[![MinIO](https://img.shields.io/badge/MinIO-S3%20Storage-C72E49.svg?logo=minio&logoColor=white)](https://min.io/)
+[![OpenAPI](https://img.shields.io/badge/OpenAPI-Swagger%20UI-85EA2D.svg?logo=swagger&logoColor=black)](http://localhost:8080/api/swagger-ui.html)
+[![Docker](https://img.shields.io/badge/Docker-Multi--stage-2496ED.svg?logo=docker&logoColor=white)](https://www.docker.com/)
 
-> Hệ thống Backend RESTful API hoàn chỉnh phục vụ nền tảng đặt phòng khách sạn (Hotel Booking Platform), được xây dựng theo kiến trúc phân tầng chuẩn doanh nghiệp (Layered Architecture), chú trọng tối ưu hiệu năng cao, xử lý tranh chấp đồng thời (Concurrency Control), bảo mật đa tầng và sẵn sàng đóng gói Container (Dockerized).
+Máy chủ **Backend REST API** cho hệ thống đặt phòng và vận hành khách sạn **Hotel Booking**. Dịch vụ này xử lý toàn bộ nghiệp vụ cốt lõi: quản lý tài khoản & phân quyền, tìm kiếm và giữ phòng, thanh toán trực tuyến, ví điện tử nội bộ, mã giảm giá, lưu trữ ảnh và thông báo cho cả ứng dụng di động lẫn cổng quản trị web.
 
----
-
-## Bảng Mục Lục (Table of Contents)
-- [Điểm Nổi Bật & Tính Năng Chính](#điểm-nổi-bật--tính-năng-chính)
-- [Kiến Trúc Hệ Thống & Kỹ Thuật Chuyên Sâu](#kiến-trúc-hệ-thống--kỹ-thuật-chuyên-sâu)
-- [Công Nghệ Sử Dụng (Tech Stack)](#công-nghệ-sử-dụng-tech-stack)
-- [Cấu Trúc Thư Mục Dự Án](#cấu-trúc-thư-mục-dự-án)
-- [Hướng Dẫn Cài Đặt & Chạy Ứng Dụng](#hướng-dẫn-cài-đặt--chạy-ứng-dụng)
-  - [Cách 1: Chạy Siêu Tốc Với Docker Compose (Khuyến nghị)](#cách-1-chạy-siêu-tốc-với-docker-compose-khuyến-nghị)
-  - [Cách 2: Chạy Thủ Công Trên Local (Maven + Java 21)](#cách-2-chạy-thủ-công-trên-local-maven--java-21)
-- [Kiểm Thử Tự Động (Automated Testing)](#kiểm-thử-tự-động-automated-testing)
-- [Tài Liệu API & Swagger UI](#tài-liệu-api--swagger-ui)
-- [Bảo Mật & Quản Lý Biến Môi Trường](#bảo-mật--quản-lý-biến-môi-trường)
-- [Tác Giả & Liên Hệ (Author)](#tác-giả--liên-hệ-author)
+> Thuộc dự án [**Hotel Booking (Kho mã nguồn gốc)**](https://github.com/NHTK412/hotel-booking) · [Web Portal](https://github.com/NHTK412/hotel_booking_fe) · [Mobile App](https://github.com/NHTK412/hotel-booking-app)
 
 ---
 
-## Điểm Nổi Bật & Tính Năng Chính
+## Mục Lục
 
-### 1. Phân Hệ Người Dùng & Xác Thực (Authentication & Authorization)
-- **Đăng ký & Đăng nhập**: Xác thực tài khoản chuẩn mật khẩu BCrypt, hỗ trợ kích hoạt tài khoản qua OTP Email.
-- **Social Login (OAuth2)**: Hỗ trợ đăng nhập nhanh bằng Google & Facebook OAuth với cơ chế định danh `provider_id` (`sub`) an toàn.
-- **Token Rotation & Redis Session**: Cơ chế cấp phát cặp **Access Token (15 phút)** và **Refresh Token (7 ngày)** lưu trữ và kiểm soát thu hồi tức thời trên Redis.
-- **Phân quyền người dùng (RBAC)**: Phân quyền đa cấp bậc `ROLE_USER`, `ROLE_HOST`, `ROLE_ADMIN` được kiểm soát chặt chẽ qua Method Security (`@PreAuthorize`).
-
-### 2. Quản Lý Khách Sạn & Đặt Phòng (Booking Engine)
-- **Tra cứu & Tìm kiếm linh hoạt**: Tìm kiếm phòng theo địa điểm, khoảng giá, sức chứa, tiện nghi và kiểm tra phòng trống theo khoảng thời gian thực tế (`checkInDate` -> `checkOutDate`).
-- **Xử lý tranh chấp đặt phòng (Anti-Overbooking)**: Áp dụng cơ chế **Optimistic Locking** (`@Version` + `LockModeType.OPTIMISTIC_FORCE_INCREMENT`) ngăn chặn triệt để tình trạng Race Condition khi nhiều người dùng cùng đặt một phòng tại cùng một thời điểm.
-- **Quản lý đơn đặt phòng**: Quản lý vòng đời đơn (`PENDING` -> `CONFIRMED` -> `COMPLETED` -> `CANCELLED`). Khách hàng có thể tra cứu lịch sử, hủy đơn trong hạn định; Host quản lý duyệt và check-in.
-
-### 3. Tích Hợp Cổng Thanh Toán ZaloPay
-- Tạo đơn thanh toán trực tuyến qua cổng **ZaloPay Sandbox API** với HMAC-SHA256 signature xác thực chữ ký số an toàn.
-- Xử lý Callback Webhook tự động cập nhật trạng thái đơn đặt phòng và hỗ trợ truy vấn trạng thái thanh toán theo thời gian thực.
-
-### 4. Đánh Giá & Thống Kê Báo Cáo Doanh Thu
-- **Hệ thống Reviews**: Khách hàng đánh giá chất lượng (1 - 5 sao) và nhận xét; hệ thống tự động cập nhật điểm trung bình của khách sạn.
-- **Báo cáo doanh thu thời gian thực**: Sử dụng **Database Aggregate Queries** (`SUM`, `COUNT`, `GROUP BY`) trực tiếp trên CSDL thay vì In-memory processing, tăng tốc độ xử lý gấp nhiều lần khi dữ liệu lớn.
+- [Chức Năng Chính](#chức-năng-chính)
+- [Luồng Đặt Phòng & Thanh Toán](#luồng-đặt-phòng--thanh-toán)
+- [Hướng Dẫn Chạy Ứng Dụng](#hướng-dẫn-chạy-ứng-dụng)
+- [Tài Khoản Dùng Thử (`MOCK_DATA`)](#tài-khoản-dùng-thử-mock_data)
+- [Tài Liệu API & Kiểm Thử](#tài-liệu-api--kiểm-thử)
+- [Các Bài Toán Kỹ Thuật Đã Giải Quyết](#các-bài-toán-kỹ-thuật-đã-giải-quyết)
+- [Công Nghệ & Cấu Trúc Thư Mục](#công-nghệ--cấu-trúc-thư-mục)
+- [Biến Môi Trường](#biến-môi-trường)
+- [Giấy Phép](#giấy-phép)
 
 ---
 
-## Kiến Trúc Hệ Thống & Kỹ Thuật Chuyên Sâu
+## Chức Năng Chính
+
+- **Tài khoản & Phân quyền:** Đăng ký/đăng nhập bằng email, mật khẩu hoặc Google; gửi mã OTP 6 số qua email để xác thực và đặt lại mật khẩu; phân tách quyền rõ ràng cho 4 vai trò (**Quản trị viên**, **Quản lý cơ sở**, **Lễ tân**, **Khách hàng**).
+- **Quản lý khách sạn & Đặt phòng:** Tìm kiếm khách sạn theo 34 tỉnh/thành phố, tọa độ bản đồ, giá và phòng trống thực tế (nhận phòng `14:00`, trả phòng `12:00`); tự động giữ phòng 15 phút khi khách đang thanh toán; hỗ trợ lễ tân tạo đơn trực tiếp tại quầy (**Walk-in**) và quét **mã QR Check-in**.
+- **Thanh toán, Ví nội bộ & Hoàn tiền:** Tích hợp cổng **VNPay** và **Ví nội bộ** (ví khách hàng dùng thanh toán/nhận tiền hoàn; ví cơ sở lưu trú ghi nhận doanh thu và gửi yêu cầu rút tiền); tự động tính tỷ lệ hoàn tiền theo mốc thời gian hủy phòng.
+- **Mã giảm giá & Trợ giá sàn:** Hỗ trợ khách lưu voucher về ví cá nhân, áp mã giảm giá của khách sạn hoặc mã trợ giá từ sàn với giới hạn lượt dùng chính xác.
+- **Ảnh, Đánh giá & Thông báo:** Lưu ảnh đại diện và ảnh khách sạn trên **MinIO**; quản lý đánh giá công khai, phản hồi nội bộ qua QR tại phòng; lưu lịch sử thông báo và gửi thông báo đẩy qua **Firebase**.
+
+---
+
+## Luồng Đặt Phòng & Thanh Toán
 
 ```mermaid
-flowchart TD
-    Client["Client App / Mobile (Flutter / React)"] -->|HTTP / RESTful JSON| JwtFilter["JwtAuthFilter (Security & Auth)"]
-    
-    subgraph Backend["Spring Boot Backend"]
-        JwtFilter --> GlobalHandler["GlobalExceptionHandler"]
-        GlobalHandler --> Controllers["REST Controllers & Bean Validation"]
-        
-        Controllers --> Services["Service Layer (Business Logic)"]
-        Services --> DataAccess["Spring Data JPA & Specifications"]
-    end
-    
-    subgraph StorageAndExternal["Infrastructure & External Integrations"]
-        DataAccess --> MySQL[("MySQL 8.0 Database (Indexed)")]
-        Services --> Redis[("Redis 7.0 (Refresh Token & Cache)")]
-        Services --> ZaloPay["ZaloPay Sandbox API"]
-        Services --> Cloudinary["Cloudinary CDN"]
-        Services --> Firebase["Firebase Cloud Messaging"]
-    end
-```
-
-### Các Giải Pháp Kỹ Thuật Tối Ưu Nổi Bật (Portfolio Showcase)
-
-1. **Kiểm Soát Tranh Chấp & Chống Overbooking (Optimistic Locking)**:
-   - Triển khai `@Version` và `LockModeType.OPTIMISTIC_FORCE_INCREMENT` trên entity `Room`.
-   - Ngăn chặn triệt để Race Condition khi nhiều người cùng đặt 1 phòng đồng thời mà không gây nghẽn connection pool (Pessimistic Lock). Đã kiểm chứng qua test đa luồng.
-
-2. **Tối Ưu Truy Vấn Lọc Phòng Trống & Thống Kê (Composite Index & DB Aggregation)**:
-   - **Composite Index**: Đánh chỉ mục `idx_booking_dates_status` chuyển truy vấn lọc phòng giao thoa thời gian từ Full-table Scan sang Index Range Scan $O(\log N)$.
-   - **DB Aggregation**: Chuyển toàn bộ phép tính doanh thu/đánh giá xuống CSDL bằng JPQL (`SUM`, `COUNT`, `AVG`, `GROUP BY`) thay vì xử lý in-memory Java Stream, giảm tải 90% bộ nhớ heap $O(N)$.
-
-3. **Xử Lý Thanh Toán Bằng ZaloPay (HMAC-SHA256 & Idempotent Callback)**:
-   - Xác thực chữ ký số HMAC-SHA256 chống giả mạo dữ liệu giữa Client - Gateway - Server.
-   - Xử lý Webhook Callback đảm bảo tính **Idempotency** (kiểm tra trạng thái đơn trước khi cập nhật), chống ghi nhận trùng lặp khi Gateway retry nhiều lần.
-
-4. **Đóng Gói Container & Cấu Hình JVM Container-Aware**:
-   - **Multi-stage Build**: Giảm dung lượng Docker Image xuống < 180MB (`eclipse-temurin:21-jre-alpine`).
-   - **JVM Container Tuning**: Cấu hình `-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0` tránh lỗi OOMKilled do nhận diện sai RAM máy host; chạy dưới quyền non-root user `spring:spring`.
-
----
-
-## Công Nghệ Sử Dụng (Tech Stack)
-
-| Hạng Mục | Công Nghệ & Thư Viện | Mô Tả |
-| :--- | :--- | :--- |
-| **Core Platform** | Java 21 (LTS), Spring Boot 3.5.x | Nền tảng ứng dụng hiện đại, hiệu năng cao |
-| **Bảo Mật** | Spring Security 6, JJWT 0.11.5 | Stateless JWT Authentication, BCrypt Hashing |
-| **Cơ Sở Dữ Liệu** | MySQL 8.0, Hibernate 6, Spring Data JPA | Quản lý dữ liệu quan hệ, JPA Specifications |
-| **Bộ Nhớ Đệm** | Redis 7 Alpine, Spring Data Redis | Lưu trữ Refresh Token có TTL, Cache dữ liệu |
-| **Cổng Thanh Toán** | ZaloPay Sandbox Gateway API | Tích hợp cổng thanh toán trực tuyến |
-| **Lưu Trữ & Thông Báo** | Cloudinary CDN, Firebase Admin SDK | Upload hình ảnh đám mây, Push Notification |
-| **Tài Liệu API** | Springdoc OpenAPI 3.0 / Swagger UI | Tài liệu API tương tác, tích hợp JWT Header |
-| **Kiểm Thử** | JUnit 5, Mockito, Spring Test (MockMvc) | Bộ kiểm thử tự động Unit & Integration Tests |
-| **DevOps & Deploy** | Docker, Docker Compose, Alpine Linux | Đóng gói Multi-stage build và điều phối container |
-
----
-
-## Cấu Trúc Thư Mục Dự Án
-
-```
-hotel-booking-be/
-├── .env.example                               # Mẫu cấu hình biến môi trường
-├── Dockerfile                                 # Multi-stage build Dockerfile (Alpine + Non-root)
-├── docker-compose.yml                         # Điều phối MySQL + Redis + Backend
-├── pom.xml                                    # Khai báo dependencies Maven
-├── tasks/                                     # Tài liệu quản lý dự án (Roadmap & Checklist)
-│   ├── CHECKLIST.md                           # Bảng theo dõi tiến độ 15 tasks (100% Complete)
-│   └── TASK_DETAILS.md                        # Chi tiết kỹ thuật & Tiêu chí nghiệm thu từng task
-└── src/
-    ├── main/
-    │   ├── java/com/example/hotelbooking/
-    │   │   ├── config/                        # Cấu hình hệ thống (Security, Redis, OpenAPI, ZaloPay)
-    │   │   ├── controller/                    # REST Controllers tiếp nhận request HTTP
-    │   │   ├── dto/                           # Data Transfer Objects kèm Bean Validation
-    │   │   ├── exception/                     # Custom Exceptions & GlobalExceptionHandler
-    │   │   ├── model/                         # JPA Entities (Optimistic Lock @Version, Indexes)
-    │   │   ├── repository/                    # Spring Data JPA Repositories & Aggregate Queries
-    │   │   ├── security/                      # Filter JWT, Token Provider, UserDetails
-    │   │   └── service/                       # Business Logic Layer (Auth, Booking, Payment)
-    │   └── resources/
-    │       ├── application.properties         # Cấu hình mặc định môi trường Development
-    │       ├── application-prod.properties    # Cấu hình môi trường Production (Docker)
-    │       └── application.properties.example # File mẫu properties
-    └── test/                                  # Bộ kiểm thử tự động (57 Tests)
-        └── java/com/example/hotelbooking/
-            ├── config/                        # Unit test cấu hình Properties
-            ├── controller/                    # Integration test tầng Web (MockMvc)
-            ├── service/                       # Unit test tầng Nghiệp vụ & Concurrency test
-            └── validation/                    # Unit test ràng buộc Bean Validation DTOs
+flowchart LR
+    A["Khách chọn phòng\n& mã giảm giá"] --> B["Khóa phòng trống\nGiữ chỗ 15 phút"]
+    B --> C{"Chọn thanh toán"}
+    C -->|VNPay| D["Thanh toán VNPay\n& xác thực chữ ký"]
+    C -->|Ví nội bộ| E["Trừ số dư ví\n& ghi sổ cái"]
+    D --> F["Xác nhận đơn\nTạo mã QR Check-in"]
+    E --> F
+    B -.->|Quá 15 phút chưa trả| G["Tự động hủy đơn\n& nhả phòng trống"]
 ```
 
 ---
 
-## Hướng Dẫn Cài Đặt & Chạy Ứng Dụng
+## Hướng Dẫn Chạy Ứng Dụng
 
-### Yêu Cầu Tiên Quyết (Prerequisites)
-- Đã cài đặt **Git**
-- Đã cài đặt **Docker & Docker Compose** (hoặc **Java 21 + MySQL + Redis** nếu chạy local)
+### Yêu cầu
+- **Docker & Docker Compose** *(khuyến nghị)*
+- Hoặc **Java, MySQL, Redis, MinIO** nếu muốn chạy trực tiếp trên máy cá nhân.
 
----
-
-### Cách 1: Chạy Siêu Tốc Với Docker Compose (Khuyến nghị)
-
-Chỉ với 1 câu lệnh duy nhất, toàn bộ hệ thống gồm **MySQL 8.0**, **Redis 7** và **Spring Boot Backend** sẽ tự động được build và khởi động:
+### Cách 1: Chạy bằng Docker Compose
 
 ```bash
-# 1. Clone repository
+# 1. Tải mã nguồn
 git clone https://github.com/NHTK412/hotel-booking-be.git
 cd hotel-booking-be
 
-# 2. Tạo file .env từ mẫu (có thể tùy chỉnh nếu muốn)
+# 2. Tạo file cấu hình từ file mẫu và điền các mật khẩu/khóa bí mật
 cp .env.example .env
 
-# 3. Khởi động toàn bộ container
+# 3. Khởi động MySQL, Redis, MinIO và Backend
 docker compose up -d --build
 ```
 
-- **Backend API**: `http://localhost:8080/api`
-- **Swagger UI**: `http://localhost:8080/api/swagger-ui.html`
-- **MySQL Database**: `localhost:3308`
-- **Redis Cache**: `localhost:6379`
+Sau khi chạy xong:
+- **API Base URL:** `http://localhost:8080/api`
+- **Tài liệu Swagger UI:** `http://localhost:8080/api/swagger-ui.html`
+- **Kiểm tra trạng thái máy chủ:** `http://localhost:8080/api/actuator/health`
+- **MinIO Console:** `http://localhost:9001`
 
-> Dừng hệ thống:
+### Cách 2: Chạy trực tiếp trên máy (Maven Wrapper)
+
 ```bash
-docker compose down
-```
-
----
-
-### Cách 2: Chạy Thủ Công Trên Local (Maven + Java 21)
-
-#### 1. Chuẩn bị môi trường CSDL:
-- Đảm bảo **MySQL** đang chạy tại port `3306` (Database: `hotelbooking`).
-- Đảm bảo **Redis** đang chạy tại port `6379`.
-
-#### 2. Cấu hình properties:
-Sao chép `application.properties.example` thành `application.properties`:
-```bash
+# 1. Tạo file cấu hình local từ file mẫu
 cp src/main/resources/application.properties.example src/main/resources/application.properties
-```
 
-#### 3. Chạy ứng dụng qua Maven Wrapper:
-```bash
-# Windows
+# 2. Chạy ứng dụng (đảm bảo MySQL, Redis, MinIO đang chạy)
+# Windows (PowerShell)
 .\mvnw.cmd spring-boot:run
 
-# Linux / MacOS
+# Linux / macOS
 ./mvnw spring-boot:run
 ```
 
 ---
 
-## Kiểm Thử Tự Động (Automated Testing)
+## Tài Khoản Dùng Thử (`MOCK_DATA`)
 
-Dự án sở hữu bộ kiểm thử tự động toàn diện với **57 test cases** bao phủ toàn bộ các tầng:
+Khi đặt `MOCK_DATA=true` trong `.env` (mặc định là `false`) trên cơ sở dữ liệu trống, ứng dụng sẽ tự tạo dữ liệu khách sạn, phòng, mã giảm giá và các tài khoản mẫu bên dưới (tự bỏ qua nếu dữ liệu đã có sẵn):
 
-- **Unit Tests**: Kiểm thử nghiệp vụ Đăng ký, Đăng nhập, OAuth2, Refresh Token Rotation, Gửi OTP, Tính tiền phòng & chiết khấu, Kiểm tra phòng trống, Phân quyền truy cập.
-- **Concurrency Test**: Giả lập 10 luồng đặt phòng đồng thời kiểm tra tính an toàn của Optimistic Lock.
-- **DTO Validation Tests**: Kiểm tra toàn diện 19 kịch bản validation đầu vào.
-- **Integration Tests**: Kiểm thử luồng HTTP Request -> Security Filter -> Controller -> GlobalExceptionHandler qua `MockMvc`.
+| Vai trò | Email | Mật khẩu mặc định |
+| :--- | :--- | :--- |
+| **Quản trị viên** | `admin@hotelbooking.local` | Giá trị `ACCOUNT_ADMIN_PASSWORD` trong `.env` |
+| **Quản lý (Đà Nẵng)** | `manager.danang@hotelbooking.local` | `Demo@123456` *(hoặc `MOCK_DATA_PASSWORD`)* |
+| **Quản lý (Đà Lạt & TP.HCM)** | `manager.saigon@hotelbooking.local` | `Demo@123456` *(hoặc `MOCK_DATA_PASSWORD`)* |
+| **Lễ tân (Đà Nẵng)** | `staff.danang@hotelbooking.local` | `Demo@123456` *(hoặc `MOCK_DATA_PASSWORD`)* |
+| **Khách hàng** | `customer.demo@hotelbooking.local` | `Demo@123456` *(hoặc `MOCK_DATA_PASSWORD`)* |
 
-Chạy toàn bộ bộ test bằng lệnh:
+---
+
+## Tài Liệu API & Kiểm Thử
+
+### Tài liệu API (Swagger UI)
+Truy cập `http://localhost:8080/api/swagger-ui.html` để xem và gọi thử trực tiếp các nhóm API (có hỗ trợ nút **Authorize** để nhập JWT Token):
+- **Xác thực & Tài khoản:** `Auth`, `User`, `Device`
+- **Khách sạn & Địa điểm:** `Accommodation`, `RoomType`, `Location`, `FileUpload`
+- **Đặt phòng & Check-in:** `Booking`, `CheckInQr`
+- **Thanh toán, Ví & Hoàn tiền:** `VnPay`, `PaymentStatus`, `Wallet`, `AdminWallet`, `Refund`
+- **Ưu đãi, Đánh giá & Thông báo:** `Voucher`, `Review`, `Feedback`, `Notification`
+- **Quản trị & Lịch sử thao tác:** `AdminOperations`, `AdminAuditLog`
+
+### Chạy kiểm thử tự động
+Bộ kiểm thử bao gồm Unit Test, kiểm thử phân quyền/API qua `MockMvc` và kiểm thử tích hợp với **Testcontainers** (chạy trên container MySQL, Redis, MinIO thật cho các tình huống đặt phòng đồng thời và webhook thanh toán), đo độ bao phủ bằng **JaCoCo (≥ 75%)**.
+
 ```bash
-# Windows
+# Windows (PowerShell)
 .\mvnw.cmd test
 
-# Linux / MacOS
+# Linux / macOS
 ./mvnw test
-```
 
-**Kết quả kiểm thử:**
-```
-[INFO] Results:
-[INFO] Tests run: 57, Failures: 0, Errors: 0, Skipped: 0
-[INFO] ------------------------------------------------------------------------
-[INFO] BUILD SUCCESS
-[INFO] ------------------------------------------------------------------------
+# Chạy kèm kiểm tra độ bao phủ mã nguồn (JaCoCo)
+.\mvnw.cmd verify
 ```
 
 ---
 
-## Tài Liệu API & Swagger UI
+## Các Bài Toán Kỹ Thuật Đã Giải Quyết
 
-Tài liệu API tương tác trực quan chuẩn **OpenAPI 3.0** được tích hợp sẵn:
-
-**URL Truy Cập**: [http://localhost:8080/api/swagger-ui.html](http://localhost:8080/api/swagger-ui.html)
-
-### Các Tính Năng Nổi Bật Trên Swagger UI:
-- **Authorize Bearer JWT**: Nút **Authorize** cho phép nhập Access Token để test trực tiếp các API yêu cầu đăng nhập.
-- **Phân nhóm API trực quan**: Phân chia rõ ràng các nhóm:
-  - `Authentication Controller`: Đăng ký, Đăng nhập, Refresh Token, Đăng xuất, OAuth2.
-  - `Accommodation Controller`: Quản lý danh sách khách sạn, tìm kiếm theo vị trí/tiện nghi.
-  - `Room Type & Room Controller`: Quản lý loại phòng, giá, tình trạng phòng.
-  - `Booking Controller`: Tạo đơn đặt phòng, tra cứu lịch sử, hủy đơn, kiểm tra phòng trống.
-  - `ZaloPay & Payment Controller`: Tạo URL thanh toán ZaloPay, xử lý Webhook Callback.
-  - `Review Controller`: Đánh giá và nhận xét khách sạn.
-  - `User Controller`: Quản lý hồ sơ cá nhân và phân quyền Host.
+| Bài toán | Cách xử lý |
+| :--- | :--- |
+| **Nhiều người đặt cùng một phòng trống tại một thời điểm** | Dùng khóa dòng CSDL (`SELECT ... FOR UPDATE SKIP LOCKED`) kết hợp giữ chỗ 15 phút và **ShedLock** để tác vụ hủy đơn quá hạn không chạy trùng lặp. |
+| **Cổng thanh toán gửi kết quả lặp lại hoặc gửi trễ** | Áp dụng Strategy Pattern cho cổng **VNPay**, kiểm tra chữ ký `HMAC-SHA512`, chặn ghi nhận trùng (**Idempotency**) và xử lý trường hợp webhook đến sau khi hết hạn giữ chỗ. |
+| **Kiểm soát luồng trạng thái & độ chính xác tiền tệ** | Dùng `BigDecimal` cho toàn bộ phép tính tiền; áp dụng **State Machine** cho đơn đặt phòng (7 trạng thái) và thanh toán (5 trạng thái); ghi nhận biến động ví theo sổ cái (**Ledger**). |
+| **Chặn giả mạo đăng nhập & truy cập trái phép dữ liệu** | Xác thực **Firebase ID Token** ở phía máy chủ; giới hạn số lần gửi OTP bằng **Redis**; xoay vòng Refresh Token theo thiết bị và thu hồi ngay khi đăng xuất; kiểm tra quyền sở hữu tài nguyên (chống **IDOR**). |
+| **Quản lý ảnh rác & theo dõi lỗi hệ thống** | Tự động dọn ảnh không còn liên kết trên **MinIO**; gắn `X-Trace-Id` vào log dạng JSON có che dữ liệu nhạy cảm (**PII Masking**) và cung cấp chỉ số sức khỏe qua **Actuator / Prometheus**. |
 
 ---
 
-## Bảo Mật & Quản Lý Biến Môi Trường
+## Công Nghệ & Cấu Trúc Thư Mục
 
-Dự án tuân thủ nghiêm ngặt nguyên tắc **12-Factor App**:
-- Không lưu trữ mật khẩu thuần (sử dụng chuẩn mã hóa **BCrypt** với salt ngẫu nhiên).
-- Không hardcode các thông tin nhạy cảm (Secret Key, API Key, Database Password) trong source code.
-- Tất cả các biến nhạy cảm được cấu hình thông qua file `.env` hoặc biến môi trường hệ điều hành:
+**Công nghệ sử dụng:** Spring Boot, Spring Security (JWT + BCrypt), MySQL + Flyway, Redis, MinIO, ShedLock, VNPay, Firebase Admin SDK, Springdoc OpenAPI, Spring Actuator + Prometheus, JUnit 5, Mockito, Testcontainers, JaCoCo, Docker.
 
-| Biến Môi Trường | Ý Nghĩa | Giá Trị Mặc Định Mẫu |
+```text
+hotel-booking-be/
+├── Dockerfile                        # Đóng gói Multi-stage với người dùng non-root
+├── docker-compose.yml                # Khởi chạy độc lập MySQL + Redis + MinIO + Backend
+├── pom.xml                           # Khai báo thư viện và cấu hình JaCoCo
+├── .env.example                      # Mẫu biến môi trường
+└── src/
+    ├── main/
+    │   ├── java/com/example/hotelbooking/
+    │   │   ├── config/               # Cấu hình Security, Redis, MinIO, OpenAPI, ShedLock
+    │   │   ├── controller/           # Tiếp nhận yêu cầu HTTP REST API
+    │   │   ├── dto/                  # Dữ liệu vào/ra kèm kiểm tra hợp lệ (Validation)
+    │   │   ├── enums/                # Trạng thái đơn, thanh toán, vai trò, voucher, ví
+    │   │   ├── event/                # Sự kiện nội bộ bất đồng bộ (gửi thông báo, email)
+    │   │   ├── exception/            # Xử lý lỗi tập trung & định dạng phản hồi lỗi
+    │   │   ├── init/                 # Khởi tạo tài khoản Admin & dữ liệu mẫu MOCK_DATA
+    │   │   ├── logging/              # Gắn mã truy vết Trace ID & ẩn thông tin nhạy cảm
+    │   │   ├── model/                # Ánh xạ bảng dữ liệu JPA
+    │   │   ├── payment/              # Xử lý thanh toán (VNPay, Ví nội bộ)
+    │   │   ├── policy/               # Quy tắc tính tiền hoàn theo mốc hủy phòng
+    │   │   ├── repository/           # Truy vấn CSDL, khóa phòng & thống kê
+    │   │   ├── security/             # Xác thực JWT & kiểm tra quyền sở hữu tài nguyên
+    │   │   ├── service/              # Xử lý nghiệp vụ chính
+    │   │   ├── statemachine/         # Kiểm tra chuyển đổi trạng thái hợp lệ
+    │   │   ├── storage/              # Tải lên và dọn rác tệp trên MinIO
+    │   │   └── util/                 # Ký/xác thực mã QR Check-in và tiện ích chung
+    │   └── resources/
+    │       ├── db/migration/         # Các tệp nâng cấp cấu trúc CSDL (Flyway)
+    │       ├── logback-spring.xml    # Cấu hình log JSON và che thông tin nhạy cảm
+    │       └── application.properties.example
+    └── test/                         # Unit test, Security test và Testcontainers
+```
+
+---
+
+## Biến Môi Trường
+
+Không đưa file `.env` hoặc khóa bí mật thật vào Git. Tham khảo các biến chính từ `.env.example`:
+
+| Biến môi trường | Ý nghĩa | Ghi chú |
 | :--- | :--- | :--- |
-| `SPRING_PROFILES_ACTIVE` | Profile Spring Boot đang chạy | `prod` / `dev` |
-| `SPRING_DATASOURCE_URL` | JDBC URL kết nối MySQL | `jdbc:mysql://mysql:3306/hotelbooking?...` |
-| `MYSQL_ROOT_PASSWORD` | Mật khẩu root của MySQL | `root123` |
-| `REDIS_HOST` | Hostname của dịch vụ Redis | `redis` / `localhost` |
-| `JWT_SECRET_KEY` | Khóa bí mật HMAC-SHA256 (256-bit) | Khóa base64 256-bit |
-| `ZALOPAY_APP_ID` | App ID cổng thanh toán ZaloPay | `2553` (Sandbox) |
-| `ZALOPAY_KEY1` | Key 1 tạo MAC checksum đơn hàng | Key Sandbox |
-| `MAIL_USERNAME` | Email gửi OTP xác thực tài khoản | `your_email@gmail.com` |
+| `SPRING_PROFILES_ACTIVE` | Môi trường chạy ứng dụng | `prod` hoặc `dev` |
+| `MYSQL_ROOT_PASSWORD` / `MYSQL_PASSWORD` | Mật khẩu kết nối MySQL | Bắt buộc cấu hình trong `.env` |
+| `REDIS_HOST` / `REDIS_PORT` | Địa chỉ dịch vụ Redis | `redis` (Docker) hoặc `localhost:6379` |
+| `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` | Tài khoản quản trị MinIO | Bắt buộc cấu hình trong `.env` |
+| `MINIO_PUBLIC_URL` | Đường dẫn công khai để tải ảnh | Mặc định `http://localhost:9000` |
+| `JWT_SECRET_KEY` | Khóa bí mật tạo JWT (Base64 ≥ 256-bit) | Bắt buộc cấu hình trong `.env` |
+| `ACCOUNT_ADMIN_USERNAME` / `PASSWORD` | Tài khoản quản trị tạo lần đầu | Mặc định `admin@hotelbooking.local` |
+| `VNPAY_TMN_CODE` / `VNPAY_HASH_SECRET` | Khóa kết nối cổng VNPay | Dùng khóa Sandbox khi chạy thử |
+| `FIREBASE_ENABLED` | Bật/tắt xác thực Google & thông báo FCM | Mặc định `false` |
+| `MAIL_USERNAME` / `MAIL_PASSWORD` | Tài khoản SMTP gửi OTP | Dùng Gmail App Password |
+| `MOCK_DATA` / `MOCK_DATA_PASSWORD` | Bật nạp dữ liệu mẫu khi DB trống | Mặc định `false` |
 
 ---
 
-## Tác Giả & Liên Hệ (Author)
+## Giấy Phép
 
-- **Họ và tên**: Nguyễn Hữu Tuấn Khang
-- **GitHub**: [@NHTK412](https://github.com/NHTK412)
-- **Dự án**: [Hotel Booking Backend API](https://github.com/NHTK412/hotel-booking-be)
-
+Dự án được phát hành theo giấy phép **MIT**. Xem chi tiết tại tệp [LICENSE](LICENSE).
