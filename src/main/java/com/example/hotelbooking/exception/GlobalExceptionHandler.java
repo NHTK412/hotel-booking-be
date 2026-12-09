@@ -19,6 +19,8 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 import com.example.hotelbooking.util.ApiResponse;
 import com.example.hotelbooking.util.FieldErrorDetail;
@@ -72,13 +74,22 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({
             HttpMessageNotReadableException.class,
             MissingServletRequestParameterException.class,
+            MissingServletRequestPartException.class,
+            MultipartException.class,
             MethodArgumentTypeMismatchException.class,
             IllegalArgumentException.class
     })
     public ResponseEntity<ApiResponse<Object>> handleMalformedRequest(Exception ex) {
-        String msg = (ex instanceof IllegalArgumentException && ex.getMessage() != null)
-                ? ex.getMessage()
-                : "Yêu cầu không đúng định dạng hoặc thiếu tham số bắt buộc.";
+        String msg;
+        if (ex instanceof MissingServletRequestPartException missingPart) {
+            msg = "Thiếu tệp hoặc dữ liệu bắt buộc ('" + missingPart.getRequestPartName() + "').";
+        } else if (ex instanceof MultipartException) {
+            msg = "Yêu cầu tải tệp không đúng định dạng multipart/form-data.";
+        } else if (ex instanceof IllegalArgumentException && ex.getMessage() != null) {
+            msg = ex.getMessage();
+        } else {
+            msg = "Yêu cầu không đúng định dạng hoặc thiếu tham số bắt buộc.";
+        }
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)
                 .body(ApiResponse.error("MALFORMED_REQUEST", msg));

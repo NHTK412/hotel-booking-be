@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.example.hotelbooking.dto.common.PagedResponse;
 import com.example.hotelbooking.dto.wallet.CreateWithdrawalRequestDTO;
+import com.example.hotelbooking.dto.wallet.SendWithdrawalOtpRequestDTO;
+import com.example.hotelbooking.dto.wallet.SendWithdrawalOtpResponseDTO;
 import com.example.hotelbooking.dto.wallet.WalletDTO;
 import com.example.hotelbooking.dto.wallet.WalletTransactionDTO;
 import com.example.hotelbooking.dto.wallet.WithdrawalRequestDTO;
@@ -97,6 +99,16 @@ public class WalletController {
         PagedResponse<WalletTransactionDTO> data = walletService.getAccommodationTransactions(
                 userDetails.getProviderId(), accommodationId, page, size);
         return ResponseEntity.ok(new ApiResponse<>(true, "Lấy sổ cái ví cơ sở lưu trú thành công", data));
+    }
+
+    @Operation(summary = "Gửi mã OTP 6 chữ số qua Email để xác nhận yêu cầu rút tiền (Customer / Host / Admin)")
+    @PreAuthorize("hasAnyRole('CUSTOMER', 'HOST', 'ADMIN')")
+    @PostMapping("/withdrawals/send-otp")
+    public ResponseEntity<ApiResponse<SendWithdrawalOtpResponseDTO>> sendWithdrawalOtp(
+            @AuthenticationPrincipal CustomUserDetails userDetails,
+            @Valid @RequestBody(required = false) SendWithdrawalOtpRequestDTO req) {
+        SendWithdrawalOtpResponseDTO data = walletService.sendWithdrawalOtp(userDetails.getProviderId(), req);
+        return ResponseEntity.ok(new ApiResponse<>(true, "Đã gửi mã OTP xác nhận rút tiền về email của bạn", data));
     }
 
     @Operation(summary = "Tạo yêu cầu rút tiền từ Ví Cơ sở lưu trú (Chỉ Chủ khách sạn / Admin)")

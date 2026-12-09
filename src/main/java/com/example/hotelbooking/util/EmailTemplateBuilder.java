@@ -115,6 +115,59 @@ public final class EmailTemplateBuilder {
         return wrapLayout("Xác nhận đặt phòng thành công", "Hóa đơn đặt phòng VnTravel", content);
     }
 
+    public static String buildWithdrawalOtpHtml(
+            String otpCode,
+            int ttlMinutes,
+            String amountFormatted,
+            String bankName,
+            String maskedAccountNumber,
+            String accountHolderName) {
+        String safeOtp = escapeHtml(otpCode);
+        String summaryBlock = "";
+        if ((amountFormatted != null && !amountFormatted.isBlank())
+                || (bankName != null && !bankName.isBlank())
+                || (maskedAccountNumber != null && !maskedAccountNumber.isBlank())) {
+            summaryBlock = """
+                    <table role="presentation" width="100%%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;margin:0 0 20px;">
+                      <tr>
+                        <td style="padding:10px 16px;font-size:13px;color:#64748B;border-bottom:1px solid #E2E8F0;">Số tiền rút</td>
+                        <td style="padding:10px 16px;font-size:15px;font-weight:800;color:#1E40AF;text-align:right;border-bottom:1px solid #E2E8F0;">%s</td>
+                      </tr>
+                      <tr>
+                        <td style="padding:10px 16px;font-size:13px;color:#64748B;border-bottom:1px solid #E2E8F0;">Ngân hàng thụ hưởng</td>
+                        <td style="padding:10px 16px;font-size:14px;font-weight:600;color:#0F172A;text-align:right;border-bottom:1px solid #E2E8F0;">%s</td>
+                      </tr>
+                      <tr>
+                        <td style="padding:10px 16px;font-size:13px;color:#64748B;border-bottom:1px solid #E2E8F0;">Số tài khoản</td>
+                        <td style="padding:10px 16px;font-size:14px;font-weight:600;color:#0F172A;text-align:right;border-bottom:1px solid #E2E8F0;">%s</td>
+                      </tr>
+                      <tr>
+                        <td style="padding:10px 16px;font-size:13px;color:#64748B;">Chủ tài khoản</td>
+                        <td style="padding:10px 16px;font-size:14px;font-weight:600;color:#0F172A;text-align:right;">%s</td>
+                      </tr>
+                    </table>
+                    """.formatted(
+                    escapeHtml(amountFormatted != null && !amountFormatted.isBlank() ? amountFormatted : "—"),
+                    escapeHtml(bankName != null && !bankName.isBlank() ? bankName : "—"),
+                    escapeHtml(maskedAccountNumber != null && !maskedAccountNumber.isBlank() ? maskedAccountNumber : "—"),
+                    escapeHtml(accountHolderName != null && !accountHolderName.isBlank() ? accountHolderName : "—"));
+        }
+
+        String content = """
+                <p style="margin:0 0 12px;font-size:15px;color:#334155;line-height:1.6;">
+                  Xin chào,
+                </p>
+                <p style="margin:0 0 18px;font-size:15px;color:#334155;line-height:1.6;">
+                  Bạn vừa yêu cầu <strong>rút tiền về tài khoản ngân hàng</strong> trên hệ thống <strong>VnTravel</strong>. Vui lòng kiểm tra thông tin giao dịch và nhập mã xác thực 6 chữ số bên dưới để xác nhận:
+                </p>
+                """ + summaryBlock + buildOtpBox(safeOtp, ttlMinutes) + """
+                <p style="margin:20px 0 0;font-size:13px;color:#DC2626;line-height:1.6;font-weight:600;">
+                  Cảnh báo bảo mật: Tuyệt đối không cung cấp mã OTP này cho bất kỳ ai. Nếu bạn không thực hiện yêu cầu rút tiền này, hãy đổi mật khẩu ngay lập tức.
+                </p>
+                """;
+        return wrapLayout("Xác nhận yêu cầu rút tiền", "Mã OTP bảo mật rút tiền VnTravel", content);
+    }
+
     public static String buildGenericNotificationHtml(String title, String plainMessage) {
         String safeBody = escapeHtml(plainMessage).replace("\n", "<br/>");
         String content = "<p style=\"margin:0;font-size:15px;color:#334155;line-height:1.6;\">" + safeBody + "</p>";
